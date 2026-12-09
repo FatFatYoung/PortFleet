@@ -1,0 +1,19 @@
+# build artifacts
+build/
+dist/
+*.spec
+
+# runtime state
+src/gateway.db
+src/gateway.db-*
+src/auth_state.json
+src/admin_port_state.json
+src/shadow_map.json
+src/certs/
+
+# python
+__pycache__/
+*.pyc
+
+# node
+node_modules/

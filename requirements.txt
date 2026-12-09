@@ -1,0 +1,4 @@
+﻿flask>=3.0
+waitress>=3.0
+pydivert==4.0.1
+cryptography>=42.0

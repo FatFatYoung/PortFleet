@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAIYUlEQVR42o2Xe4wdVR3HP78zr/va3bbb3T6kLW0Xaijttra1D8pDCUhILYFaTRRQ6wOMjxpMIDFoY7ARMVaFKDQGFdESBYlGioBUSgMULOVRLGBLW7aUbl+72273ce+dOfPzj5l7d+5SIufe7M6cmXvO7/H9/b7fIwCwzsAPYoDJ0xed65UK41AV3nd46f/w/8yNGpXKya69L7yR3VNgtQMP2rZpc69w/PytKjLfhuWCqAKKiiAAWvsjIOml6sjiGXPrr2anjcHxgrKIvKZh5fYj+19+GFY7AjBh+vw1Jsjfa6OIOBymqX0qXq4JjSGJQ7JjbWGp2aD12fo9kt4rifGqIGArg5w+3oVxAzy/QFgeuunYgZ0/kwkzF83GOC/FtuLlm8bbOVfd4rafuwQ/yKFqUKmvmThNo9OaRkEk66/WvgggogxXyvTuf5Hdf7vdDvQdES8oGmPLS1wRWauC7wV5+9Ev/sqdP7+DFTOrtBYUxSKSeCZSX3fU0DQ+MmJUzRQZyVLPkMej0y6m1D7Tee6X19pqtYKK921XHHdpdeikzrz0Bpl5Xgc3dA7Q2lJ4HxS9x/+aj5ln6XWc3pvk+VljHc5uGuT2yll0X3Cd+c+jGzRXHLvABQLHcaQ0ZR5z2pTWloBKCK5p3FJEcIzhA4/a7xXCKEIxtDQHzBmvvDRxNo7rChq7LigiBjEuvitoarTU06kYY7A24rPf2EDXu70EvodqjCKI1CrDpP4nn/HjSlyy5Dw+t+pimptKVKoRiuIaQRFMEqnYHakVJdYaaEYibuMY4xie2LqTBzZuhkIRiDPASH8gZgSEjgPFPH9+9EXuvP9J7t/wNRZ2ngtUU0ykcBYjblIyOrJpvZySEjOSeBTHyg1rryFXKlK1dgT9o5uACEd7TrH1+TcZqlr2vNPDVV/9Oc8+tI6zp7TVoaGSRNtFERVJGl8GR0YEjKEShew7cYQVly9lxeVLPzAEdr95gM98804OdPdz+PggP7pnMxvXryGuV1JitJtFWjb0Q1FIpVyh52Q/PXGZclMVUQhyPlvf3sdze/ZTtRZxEsCoKs1Bjms65zK11MLsD0/nnvVf4tLrf0KuqciWF/YSVQbxvWISvbSTuggqaXtLwhPjOi63PbeFeaU2rpm7kA6ByFoqalnzu9+z6b4tcGgA+ofAB3IeBB44wi8um8O2769lSqmFzvNmMPWsNg4eG6Tv9BB9ff24bmoAMQi4qIg2ZFKIbMzNCz/GwOlBDh8/zrgxY8j5Hjfe/yc2/fAh8mUfCVyu+8IKLl52Pn7Ox/E99hw+wi0PbmbTK69y8/IL6R8cYqAc4fo+nu8S+G69MdUw5Na4BY3TFBhioOQHlMbnONp3knd6T9BTLvPbu/9OIQwwJYc/3rmWlWfAxDOVPvokxDGGXz+4jRMDIYGfY8aUdprHjiE8lOIrrRq3DoEawwCB6xDHMf1Dw/iexzljx7Bh3d3Ebw8wJIavr76SlZcvpRpXOFw9RSUMAcFzHDrnT4Zhhx9vfIw7/vAsba3j6D7Wx/UrF4N4RHYEbILiZtp4aknM0+8eYHZLGyU/IOd7DA+XefKfO3E8DzGw6hNLOB4P8r1/PM6/nnqd4QGLbzyMOriR4eSRYXp7BmlqKtJ97BSrLpvLmlUXABGOcRsauZv0JSWlf1SVzV3/pX1GjuZxAQDbd+xm39vdGD9gxrR2OufN4NYtW9l47zYcdbFhDBUgdCByMGIQEQaHK9y4egk//c7VGOMCYUpqtc1QN0uxCogY7lh2BUOVCodO9NA2roW/PrYdjWIsIZcunkOvrzz09C688XnAsLh9Iu25EhoJTiQEjkPHxDF88sLZLDp/OqpKGMXgSJLpDLO6Cc1IQx+oRJa87zNj8kR6Tp7ika0v4xQK2Cjiyo8vZEf3EXqdkHicw3Xnz+W+az/9vg0pihJKN0YYLZ+kxlmjCdWIEEURCrzxRhcHu45hjDBpUivzOjt4qvsgtt2BSQGfX74AgHI1JIwiosgSRpZqmFwbI0i9w2UcTUhH3JqoyhQBAnVi+stj27GhEotl+YJZBK1Fduw6AhMCpnhFOtsnoqp4jslsNIof6vJRM6kWBFGj2oiB2suu6xJWQ57Y9gpeMY+qcsVF89lfHeCQGcJrcVk0aTKt+SJRHNPAZmcYWclWE7lCnMoGzdYiqMYYIzzzwmu8vms/YaTkmwpctHg2j584SJ9fJXQtF7V9qJ4/I6OoPCNkzqyttFaGcUbSJmU4WA5R4MVdbzFr1jQkF7BgTgfNE8dy+NBbzC214sewrGky5UqI1RhrTC2taTpruddRyor687QVG0Q1JSdFRMj5PkbgW1+5mptuXJWoIscQWuWumctT5CYMGKviiNuY9TNpi/o5QdNWnJS8ixhrbUSlZz97epdRrYTkg3wKBBlZAfCdMwhQMVkd3HhYyQzHFaJqyJs9LtW+g0RhiJcz1rU2ftX4xVnvbH8g3rtwpfObQjMrzynTFDTmrjGY8h6PZZRmbrAJoX845pE9efYeKtO1fVPsBAUTx9FrMnnmwmWx6z0blgds29mdMudT68ykqR0UcunC2ngqUz2z7jdZA7IKLZ0cqMCxd7vY/fBtcfee5+Og2OJqWL1EAMZP/8h3vXxxfTjcj+/ntXX6fHULY7OHHBoPaJIBljTcZY9q2QYUDvfRd+AVKZdPS1Acix0eWH90/0u31g+n7dMXfNn4/i0a2444LKMaN4S41kikoWtl866JTK+bIZmSTCjP8XJgvC6i8k+P7tt5V/1wmkYwnjBhbtFpLiz1ckGb4xiwac9QFXFFLeBYwKlDCwBrQ3UcTyw2mbVgnewbYG2sYaV6rBzbHb1v/bu/tuf/AHswuNFa9Cv6AAAAAElFTkSuQmCC">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PortFleet 管理后台</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:"Microsoft YaHei",sans-serif; background:#0f172a; color:#e2e8f0; min-height:100vh; }
+  .top { background:#1e293b; border-bottom:1px solid #334155; padding:16px 28px; display:flex; align-items:center; justify-content:space-between; }
+  .top h1 { font-size:18px; color:#38bdf8; }
+  .top h1 span { font-size:12px; color:#64748b; margin-left:10px; }
+  .top h1 span.ver { cursor:pointer; }
+  .top h1 span.ver:hover { color:#38bdf8; text-decoration:underline; }
+  .top .who { font-size:13px; color:#94a3b8; }
+  .top .who a { color:#f87171; margin-left:14px; cursor:pointer; text-decoration:none; }
+  .topright { display:flex; align-items:center; gap:18px; }
+  .langsw { font-size:12px; color:#64748b; }
+  .langsw a { cursor:pointer; text-decoration:none; color:#64748b; padding:2px 4px; border-radius:4px; }
+  .langsw a.on { color:#38bdf8; font-weight:bold; }
+  .langsw a:hover { color:#38bdf8; }
+  .wrap { max-width:1080px; margin:24px auto; padding:0 20px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+  .panel { background:#1e293b; border:1px solid #334155; border-radius:12px; padding:20px; }
+  .panel h2 { font-size:15px; color:#e2e8f0; margin-bottom:14px; border-left:3px solid #0ea5e9; padding-left:10px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid #283548; }
+  th { color:#64748b; font-weight:normal; }
+  td .del { color:#f87171; cursor:pointer; margin-left:8px; }
+  .row { display:flex; gap:8px; margin-top:12px; }
+  input, select { padding:9px 10px; background:#0f172a; border:1px solid #334155; border-radius:6px; color:#e2e8f0; font-size:13px; outline:none; }
+  input:focus { border-color:#38bdf8; }
+  button { padding:9px 16px; background:#0ea5e9; color:#fff; border:none; border-radius:6px; font-size:13px; cursor:pointer; white-space:nowrap; }
+  button:hover { background:#0284c7; }
+  button.red { background:#dc2626; }
+  button.red:hover { background:#b91c1c; }
+  .stat { display:flex; gap:14px; flex-wrap:wrap; }
+  .stat + .stat { margin-top:14px; }
+  .stat .item { background:#0f172a; border:1px solid #283548; border-radius:8px; padding:12px 16px; min-width:150px; flex:1 1 0; position:relative; }
+  .stat .item .k { font-size:11px; color:#64748b; }
+  .stat .item .v { font-size:16px; color:#38bdf8; margin-top:4px; font-weight:bold; }
+  .stat .item .v .cnt { font-size:12px; color:#94a3b8; font-weight:normal; margin-left:6px; }
+  .toast { position:fixed; top:24px; left:50%; transform:translateX(-50%); background:#065f46; color:#fff; padding:12px 26px; border-radius:8px; font-size:14px; display:none; z-index:99; box-shadow:0 8px 30px rgba(0,0,0,.4); }
+  .toast.err { background:#7f1d1d; }
+  .checkline { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  .checkline label { font-size:12px; background:#0f172a; border:1px solid #283548; padding:6px 10px; border-radius:6px; cursor:pointer; }
+  .muted { color:#64748b; font-size:12px; margin-top:8px; }
+  .login-mask { position:fixed; inset:0; background:rgba(15,23,42,.92); display:flex; align-items:center; justify-content:center; z-index:100; }
+  .login-box { background:#1e293b; border:1px solid #334155; border-radius:12px; padding:36px; width:340px; }
+  .login-box h2 { color:#38bdf8; font-size:18px; margin-bottom:18px; text-align:center; }
+</style>
+</head>
+<body>
+<div class="login-mask" id="login-mask">
+  <div class="login-box">
+    <h2 data-i18n="login_title">PortFleet 管理登录</h2>
+    <label style="display:block;font-size:13px;color:#94a3b8;margin:10px 0 6px" data-i18n="account">账号</label>
+    <input id="li-user" style="width:100%" autocomplete="username">
+    <label style="display:block;font-size:13px;color:#94a3b8;margin:12px 0 6px" data-i18n="password">密码</label>
+    <input id="li-pass" type="password" style="width:100%" autocomplete="current-password">
+    <button style="width:100%;margin-top:20px" onclick="adminLogin()" data-i18n="login">登录</button>
+    <div class="langsw" style="text-align:center;margin-top:16px">
+      <a data-l="en" onclick="setLang('en')">English</a><span>·</span><a data-l="zh" onclick="setLang('zh')">简体中文</a>
+    </div>
+  </div>
+</div>
+
+<div class="login-mask" id="upd-mask" style="display:none">
+  <div class="login-box">
+    <h2 data-i18n="upd_found">发现新版本</h2>
+    <div style="text-align:center;font-size:16px;color:#e2e8f0;margin:4px 0 20px"><b id="upd-ver">-</b></div>
+    <div class="row" style="margin-top:0">
+      <button style="flex:1" onclick="doUpdate()" data-i18n="upd_now">立即更新</button>
+      <button class="red" style="flex:1;background:#475569" onclick="$('upd-mask').style.display='none'" data-i18n="upd_later">稍后</button>
+    </div>
+  </div>
+</div>
+
+<div class="top">
+  <h1>PortFleet <span class="ver" id="ver" onclick="manualCheck()" data-i18n-tip="tip_check">v{{VERSION}}</span></h1>
+  <div class="topright">
+    <div class="langsw">
+      <a data-l="en" onclick="setLang('en')">English</a><span>·</span><a data-l="zh" onclick="setLang('zh')">简体中文</a>
+    </div>
+    <div class="who"><b id="whoami">-</b><a onclick="adminLogout()" data-i18n="logout">退出</a></div>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="grid">
+    <div class="panel" style="grid-column:1/3">
+      <h2 data-i18n="sec_status">运行状态</h2>
+      <div class="stat" id="stat"></div>
+  <div class="stat" id="stat2"></div>
+    </div>
+
+    <div class="panel">
+      <h2 data-i18n="sec_ports">接管端口（网站）</h2>
+      <table>
+        <thead><tr><th data-i18n="col_name">名称</th><th data-i18n="col_listen">对外端口</th><th data-i18n="col_target">目标地址</th><th data-i18n="col_scheme">协议</th><th></th></tr></thead>
+        <tbody id="ports-list"></tbody>
+      </table>
+      <div class="row">
+        <input id="p-name" data-i18n-ph="ph_name" placeholder="名称" style="width:90px">
+        <input id="p-listen" data-i18n-ph="ph_port" placeholder="端口" style="width:70px">
+        <input id="p-target" style="flex:1">
+        <select id="p-scheme"><option value="http">HTTP</option><option value="https">HTTPS</option></select>
+        <button onclick="addPort()" data-i18n="add">添加</button>
+      </div>
+      <div class="muted" data-i18n="hint_ports">添加后立即生效，无需重启；原网站无需任何改动。目标地址留空 = 自动取 http://127.0.0.1:对外端口</div>
+    </div>
+
+    <div class="panel">
+      <h2 data-i18n="sec_users">用户管理</h2>
+      <table>
+        <thead><tr><th data-i18n="col_user">账号</th><th data-i18n="col_role">角色</th><th></th></tr></thead>
+        <tbody id="users-list"></tbody>
+      </table>
+      <div class="row">
+        <input id="u-name" data-i18n-ph="ph_user" placeholder="账号" style="width:100px">
+        <input id="u-pass" data-i18n-ph="ph_pass" placeholder="密码" type="password" style="width:100px">
+        <select id="u-role"><option value="0" data-i18n="role_user">普通用户</option><option value="1" data-i18n="role_admin">管理员</option></select>
+        <button onclick="addUser()" data-i18n="add">添加</button>
+      </div>
+    </div>
+
+    <div class="panel" style="grid-column:1/3">
+      <h2 data-i18n="sec_acl">用户可访问端口（ACL）</h2>
+      <div class="row" style="margin-top:0">
+        <select id="acl-user" onchange="renderAcl()" style="width:160px"></select>
+      </div>
+      <div class="checkline" id="acl-ports"></div>
+      <div class="row"><button onclick="saveAcl()" data-i18n="save_acl">保存该用户权限</button></div>
+    </div>
+
+    <div class="panel">
+      <h2 data-i18n="sec_pass">修改我的密码</h2>
+      <div class="row" style="flex-direction:column;gap:8px">
+        <input id="cp-old" type="password" data-i18n-ph="ph_old" placeholder="原密码" style="width:100%">
+        <input id="cp-new" type="password" data-i18n-ph="ph_new" placeholder="新密码" style="width:100%">
+        <input id="cp-new2" type="password" data-i18n-ph="ph_new2" placeholder="确认新密码" style="width:100%">
+        <button onclick="changeMyPass()" data-i18n="modify">修改</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2 data-i18n="sec_adminport">管理端口设置</h2>
+      <div class="row" style="margin-top:0">
+        <input id="cfg-admin-port" placeholder="28765" style="width:110px">
+        <button onclick="saveAdminPort()" data-i18n="save_apply">保存并热生效</button>
+      </div>
+      <div class="muted" data-i18n="hint_adminport">修改后立即生效：浏览器将自动跳转新地址；若端口被占用会自动回滚并提示。</div>
+    </div>
+
+    <div class="panel">
+      <h2 data-i18n="sec_auth_rot">认证端口轮换周期</h2>
+      <div class="row" style="margin-top:0">
+        <input id="cfg-rotate" data-i18n-ph="ph_rotate" placeholder="轮换周期(分钟)" style="width:130px">
+        <button onclick="saveAuthCfg('rotate')" data-i18n="save_apply">保存并热生效</button>
+      </div>
+      <div class="muted" data-i18n="hint_auth_rot">认证页端口多久换一次（1-1440 分钟）。保存后立即生效。</div>
+    </div>
+
+    <div class="panel">
+      <h2 data-i18n="sec_auth_sess">认证有效时长</h2>
+      <div class="row" style="margin-top:0">
+        <input id="cfg-session" data-i18n-ph="ph_session" placeholder="认证有效时长(分钟)" style="width:150px">
+        <button onclick="saveAuthCfg('sess')" data-i18n="save_apply">保存并热生效</button>
+      </div>
+      <div class="muted" data-i18n="hint_auth_sess">用户登录后多久需要重新登录（5-10080 分钟）。保存后立即生效。</div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+window.__LANG__ = '{{LANG}}';
+const $ = id => document.getElementById(id);
+
+const I18N = {
+  en: {
+    'title': 'PortFleet Admin Console',
+    'login_title': 'PortFleet Admin Login',
+    'account': 'Account', 'password': 'Password', 'login': 'Sign in', 'logout': 'Sign out',
+    'sec_status': 'Runtime Status', 'sec_ports': 'Takeover Ports (Websites)', 'sec_users': 'Users',
+    'sec_acl': 'User Port Access (ACL)', 'sec_pass': 'Change My Password', 'sec_adminport': 'Admin Port Settings',
+    'sec_auth_rot': 'Auth Port Rotation Period', 'sec_auth_sess': 'Session Validity',
+    'col_name': 'Name', 'col_listen': 'Port', 'col_target': 'Target', 'col_scheme': 'Protocol',
+    'col_user': 'Account', 'col_role': 'Role',
+    'ph_name': 'Name', 'ph_port': 'Port', 'ph_user': 'Account', 'ph_pass': 'Password',
+    'ph_old': 'Current password', 'ph_new': 'New password', 'ph_new2': 'Confirm new password',
+    'ph_rotate': 'Rotation period (min)', 'ph_session': 'Session validity (min)',
+    'role_user': 'User', 'role_admin': 'Admin',
+    'add': 'Add', 'del': 'Delete', 'reset_pass': 'Reset password',
+    'save_acl': 'Save permissions for this user', 'save_apply': 'Save & apply now', 'modify': 'Update',
+    'hint_ports': 'Takes effect immediately, no restart needed; the original site needs no changes. Leave Target empty = auto http://127.0.0.1:external-port',
+    'hint_adminport': 'Applies immediately: the browser will jump to the new address; if the port is taken, it rolls back and notifies you.',
+    'hint_auth_rot': 'How often the auth-page port rotates (1-1440 min). Applies immediately.',
+    'hint_auth_sess': 'How long a signed-in user stays signed in (5-10080 min). Applies immediately.',
+    'stat_admin_port': 'Admin port', 'stat_auth_port': 'Auth port (rotating)', 'stat_next_rotate': 'Next rotation',
+    'stat_rotate_min': 'Rotation period (min)', 'stat_session_min': 'Session validity (min)',
+    'stat_ports': 'Sites', 'stat_users': 'Users', 'stat_online_users': 'Users online', 'stat_gateway': 'Gateway', 'stat_redirector': 'Interceptor',
+    'running': 'Running', 'stopped': 'Stopped', 'unknown': 'Unknown',
+    'no_ports': 'No takeover ports yet', 'no_users': 'No regular users yet', 'no_acl': 'Add a takeover port first',
+    'countdown': 'in %s', 'rotating': 'rotating...',
+    'toast_added': 'Added and live', 'toast_deleted': 'Deleted', 'toast_user_added': 'User added',
+    'toast_pass_reset': 'Password reset', 'toast_pass_changed': 'Password changed',
+    'toast_acl_saved': 'Permissions saved', 'toast_saved': 'Saved',
+    'toast_rotated': 'Port rotated',
+    'kick': 'Force sign-out', 'toast_kicked': 'Forced sign-out',
+    'pw_title': 'Admin password required', 'pw_hint': 'This action takes effect immediately. Enter the signed-in admin password to confirm.', 'pw_ph': 'Admin password', 'pw_empty': 'Please enter the admin password', 'btn_ok': 'Confirm', 'btn_cancel': 'Cancel',
+    'toast_add_fail': 'Failed to add', 'toast_del_fail': 'Failed to delete',
+    'toast_modify_fail': 'Failed to update', 'toast_save_fail': 'Failed to save',
+    'toast_login_fail': 'Sign-in failed', 'toast_moved': 'Admin port moved, redirecting...',
+    'checking': 'Checking for updates...', 'check_failed': 'Update check failed',
+    'up_to_date': 'You are up to date',
+    'upd_found': 'New version available', 'upd_now': 'Update now', 'upd_later': 'Later',
+    'upd_running': 'Updating...',
+    'prompt_reset': 'Set a new password for %s:',
+    'tip_check': 'Click to check for updates',
+    'rotate_now': 'Rotate now'
+  },
+  zh: {
+    'title': 'PortFleet 管理后台',
+    'login_title': 'PortFleet 管理登录',
+    'account': '账号', 'password': '密码', 'login': '登录', 'logout': '退出',
+    'sec_status': '运行状态', 'sec_ports': '接管端口（网站）', 'sec_users': '用户管理',
+    'sec_acl': '用户可访问端口（ACL）', 'sec_pass': '修改我的密码', 'sec_adminport': '管理端口设置',
+    'sec_auth_rot': '认证端口轮换周期', 'sec_auth_sess': '认证有效时长',
+    'col_name': '名称', 'col_listen': '对外端口', 'col_target': '目标地址', 'col_scheme': '协议',
+    'col_user': '账号', 'col_role': '角色',
+    'ph_name': '名称', 'ph_port': '端口', 'ph_user': '账号', 'ph_pass': '密码',
+    'ph_old': '原密码', 'ph_new': '新密码', 'ph_new2': '确认新密码',
+    'ph_rotate': '轮换周期(分钟)', 'ph_session': '认证有效时长(分钟)',
+    'role_user': '普通用户', 'role_admin': '管理员',
+    'add': '添加', 'del': '删除', 'reset_pass': '重置密码',
+    'save_acl': '保存该用户权限', 'save_apply': '保存并热生效', 'modify': '修改',
+    'hint_ports': '添加后立即生效，无需重启；原网站无需任何改动。目标地址留空 = 自动取 http://127.0.0.1:对外端口',
+    'hint_adminport': '修改后立即生效：浏览器将自动跳转新地址；若端口被占用会自动回滚并提示。',
+    'hint_auth_rot': '认证页端口多久换一次（1-1440 分钟）。保存后立即生效。',
+    'hint_auth_sess': '用户登录后多久需要重新登录（5-10080 分钟）。保存后立即生效。',
+    'stat_admin_port': '管理端口', 'stat_auth_port': '认证端口(轮换)', 'stat_next_rotate': '下次轮换',
+    'stat_rotate_min': '轮换周期(分钟)', 'stat_session_min': '有效时长(分钟)',
+    'stat_ports': '接管网站数', 'stat_users': '用户数', 'stat_online_users': '在线用户数', 'stat_gateway': '网关组件', 'stat_redirector': '截获组件',
+    'running': '运行中', 'stopped': '未运行', 'unknown': '未知',
+    'no_ports': '暂无接管端口', 'no_users': '暂无普通用户', 'no_acl': '先添加接管端口',
+    'countdown': '%s 后', 'rotating': '轮换中…',
+    'toast_added': '已添加并热生效', 'toast_deleted': '已删除', 'toast_user_added': '用户已添加',
+    'toast_pass_reset': '密码已重置', 'toast_pass_changed': '密码已修改',
+    'toast_acl_saved': '权限已保存', 'toast_saved': '已保存',
+    'toast_rotated': '已轮换',
+    'kick': '强制下线', 'toast_kicked': '已强制下线',
+    'pw_title': '需要管理员密码确认', 'pw_hint': '危险操作会立即生效，请输入当前登录管理员的密码确认。', 'pw_ph': '管理员密码', 'pw_empty': '请输入管理员密码', 'btn_ok': '确认', 'btn_cancel': '取消',
+    'toast_add_fail': '添加失败', 'toast_del_fail': '删除失败',
+    'toast_modify_fail': '修改失败', 'toast_save_fail': '保存失败',
+    'toast_login_fail': '登录失败', 'toast_moved': '管理端口已迁移，正在跳转…',
+    'checking': '正在检查更新…', 'check_failed': '检查更新失败',
+    'up_to_date': '已是最新版本',
+    'upd_found': '发现新版本', 'upd_now': '立即更新', 'upd_later': '稍后',
+    'upd_running': '正在更新…',
+    'prompt_reset': '为 %s 设置新密码：',
+    'tip_check': '点击检查更新',
+    'rotate_now': '立即轮换'
+  }
+};
+
+let LANG = window.__LANG__ === 'zh' ? 'zh' : 'en';
+function t(k) { return I18N[LANG][k] !== undefined ? I18N[LANG][k] : k; }
+
+function applyLang(lang) {
+  LANG = lang === 'zh' ? 'zh' : 'en';
+  window.__LANG__ = LANG;
+  document.documentElement.lang = LANG === 'zh' ? 'zh-CN' : 'en';
+  document.title = t('title');
+  document.querySelectorAll('[data-i18n]').forEach(el => el.textContent = t(el.getAttribute('data-i18n')));
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => el.placeholder = t(el.getAttribute('data-i18n-ph')));
+  document.querySelectorAll('[data-i18n-tip]').forEach(el => el.title = t(el.getAttribute('data-i18n-tip')));
+  // 语言切换只显示"目标语言"：中文模式显示 English，英文模式显示 简体中文
+  document.querySelectorAll('.langsw a').forEach(el => el.style.display = el.getAttribute('data-l') === LANG ? 'none' : '');
+  document.querySelectorAll('.langsw span').forEach(el => el.style.display = 'none');
+}
+
+async function setLang(lang) {
+  applyLang(lang);
+  try { await api('/api/lang', {lang: lang}); } catch (e) {}
+  loadAll();
+}
+
+function toast(msg, isErr) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.className = 'toast' + (isErr ? ' err' : '');
+  el.style.display = 'block';
+  clearTimeout(el._h);
+  el._h = setTimeout(() => el.style.display = 'none', 3200);
+}
+
+async function api(path, data, method) {
+  const r = await fetch(path, {
+    method: method || (data ? 'POST' : 'GET'),
+    headers: {'Content-Type': 'application/json'},
+    body: data ? JSON.stringify(data) : undefined
+  });
+  return r.json();
+}
+
+function fmtLeft(s) {
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  const p = n => String(n).padStart(2, '0');
+  return h > 0 ? h + ':' + p(m) + ':' + p(sec) : p(m) + ':' + p(sec);
+}
+
+async function adminLogin() {
+  const r = await api('/api/admin/login', {username: $('li-user').value, password: $('li-pass').value});
+  if (r.ok) { $('login-mask').style.display = 'none'; loadAll(); }
+  else toast(r.error || t('toast_login_fail'), true);
+}
+
+async function adminLogout() {
+  await api('/api/admin/logout', {});
+  location.reload();
+}
+
+async function manualCheck() {
+  toast(t('checking'));
+  let r;
+  try { r = await api('/api/admin/update-check', {force: true}); }
+  catch (e) { toast(t('check_failed'), true); return; }
+  if (!r.ok) { toast(r.error || t('check_failed'), true); return; }
+  if (r.has_update) {
+    $('upd-ver').textContent = r.version || '-';
+    $('upd-mask').style.display = 'flex';
+    $('toast').style.display = 'none';
+  } else {
+    window._latest = r.version || window._latest;
+    toast(t('up_to_date'));
+  }
+}
+
+async function doUpdate() {
+  $('upd-mask').style.display = 'none';
+  toast(t('upd_running'));
+  const r = await api('/api/admin/update-run', {});
+  toast(r.msg || (r.ok ? t('toast_saved') : t('toast_save_fail')), !r.ok);
+  if (r.ok) setTimeout(() => location.reload(), 5000);
+}
+
+async function loadAll() {
+  const s = await api('/api/admin/state');
+  if (!s.ok) { $('login-mask').style.display = 'flex'; return; }
+  $('login-mask').style.display = 'none';
+  $('whoami').textContent = s.username;
+  $('cfg-admin-port').value = s.admin_port;
+  $('cfg-rotate').value = s.auth_rotate_minutes;
+  $('cfg-session').value = s.session_minutes;
+  window._nextRotateTs = s.auth_next_rotate_ts || 0;
+  const cnt = window._nextRotateTs > 0 ? '<span id="next-cnt"></span>' : '';
+  const card = ([k, v]) => `<div class="item"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+  $('stat').innerHTML = [
+    [t('stat_admin_port'), s.admin_port],
+    [t('stat_auth_port'), s.auth_port],
+    [t('stat_next_rotate'), cnt + '<button style="margin-left:12px;padding:3px 10px;font-size:11px;vertical-align:2px" onclick="rotateNow()">' + t('rotate_now') + '</button>'],
+    [t('stat_rotate_min'), s.auth_rotate_minutes],
+    [t('stat_session_min'), s.session_minutes]
+  ].map(card).join('');
+  $('stat2').innerHTML = [
+    [t('stat_ports'), s.ports.length],
+    [t('stat_users'), s.users.length],
+    [t('stat_online_users'), s.online_users || 0],
+    [t('stat_gateway'), s.gateway_running ? t('running') : t('stopped')],
+    [t('stat_redirector'), s.redirector_running ? t('running') : (t('stopped') + (s.redirector_detail ? ' (' + s.redirector_detail + ')' : ''))]
+  ].map(card).join('');
+
+  $('ports-list').innerHTML = s.ports.map((p, i) => `
+    <tr><td>${p.name || '-'}</td><td>${p.listen}</td><td>${p.target || ('auto http://127.0.0.1:' + p.listen)}</td><td>${(p.scheme || 'http').toUpperCase()}</td>
+    <td><span class="del" onclick="delPort(${i})">${t('del')}</span></td></tr>`).join('') ||
+    `<tr><td colspan="5" style="color:#64748b">${t('no_ports')}</td></tr>`;
+
+  $('users-list').innerHTML = s.users.map(u => `
+    <tr><td>${u.username}${u.online ? ' <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#22c55e;vertical-align:1px"></span>' : ' <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#ef4444;vertical-align:1px"></span>'}</td><td>${u.is_admin ? t('role_admin') : t('role_user')}</td>
+    <td>${u.username === s.username ? '' : `<span class="del" onclick="resetPass('${u.username}')">${t('reset_pass')}</span><span class="del" onclick="delUser('${u.username}')">${t('del')}</span>${u.online ? `<span class="del" onclick="kickUser('${u.username}')">${t('kick')}</span>` : ''}`}</td></tr>`).join('');
+
+  const sel = $('acl-user');
+  sel.innerHTML = s.users.filter(u => !u.is_admin).map(u => `<option value="${u.username}">${u.username}</option>`).join('') || `<option>${t('no_users')}</option>`;
+  window._ports = s.ports;
+  window._acl = s.acl || {};
+  renderAcl();
+  tickCountdown();
+}
+
+function renderAcl() {
+  const u = $('acl-user').value;
+  const allowed = window._acl[u] || [];
+  $('acl-ports').innerHTML = (window._ports || []).map(p =>
+    `<label><input type="checkbox" data-listen="${p.listen}" ${allowed.includes(p.listen) ? 'checked' : ''}> ${p.name || p.listen}（${p.listen}）</label>`
+  ).join('') || `<span class="muted">${t('no_acl')}</span>`;
+}
+
+function tickCountdown() {
+  const el = document.getElementById('next-cnt');
+  if (!el) return;
+  const left = Math.floor((window._nextRotateTs || 0) - Date.now() / 1000);
+  if (left > 0) {
+    el.textContent = t('countdown').replace('%s', fmtLeft(left));
+    return;
+  }
+  el.textContent = t('rotating');
+  const now = Date.now();
+  if (!window._lastRotCheck || now - window._lastRotCheck > 10000) {
+    window._lastRotCheck = now;
+    loadAll();
+  }
+}
+setInterval(tickCountdown, 1000);
+
+async function saveAcl() {
+  const u = $('acl-user').value;
+  const listens = [...document.querySelectorAll('#acl-ports input:checked')].map(x => parseInt(x.dataset.listen));
+  const r = await api('/api/admin/user-ports', {username: u, ports: listens});
+  toast(r.ok ? t('toast_acl_saved') : (r.error || t('toast_save_fail')), !r.ok);
+}
+
+async function addPort() {
+  const r = await api('/api/admin/ports', {
+    action: 'add',
+    name: $('p-name').value,
+    listen: parseInt($('p-listen').value),
+    target: $('p-target').value,
+    scheme: $('p-scheme').value
+  });
+  if (r.ok) { toast(t('toast_added')); loadAll(); } else toast(r.error || t('toast_add_fail'), true);
+}
+
+function delPort(i) {
+  askAdminPw(async (pw) => {
+    const r = await api('/api/admin/ports', {action: 'del', index: i, pw: pw});
+    if (r.ok) { toast(t('toast_deleted')); loadAll(); } else toast(r.error || t('toast_del_fail'), true);
+  });
+}
+
+async function addUser() {
+  const r = await api('/api/admin/users', {
+    action: 'add',
+    username: $('u-name').value,
+    password: $('u-pass').value,
+    is_admin: $('u-role').value === '1'
+  });
+  if (r.ok) { toast(t('toast_user_added')); loadAll(); } else toast(r.error || t('toast_add_fail'), true);
+}
+
+function delUser(u) {
+  askAdminPw(async (pw) => {
+    const r = await api('/api/admin/users', {action: 'del', username: u, pw: pw});
+    if (r.ok) { toast(t('toast_deleted')); loadAll(); } else toast(r.error || t('toast_del_fail'), true);
+  });
+}
+
+function kickUser(u) {
+  askAdminPw(async (pw) => {
+    const r = await api('/api/admin/kick', {username: u, pw: pw});
+    if (r.ok) { toast(t('toast_kicked')); loadAll(); } else toast(r.error || t('toast_del_fail'), true);
+  });
+}
+
+async function resetPass(u) {
+  const p = prompt(t('prompt_reset').replace('%s', u));
+  if (!p) return;
+  const r = await api('/api/admin/users', {action: 'reset', username: u, password: p});
+  toast(r.ok ? t('toast_pass_reset') : (r.error || t('toast_modify_fail')), !r.ok);
+}
+
+async function changeMyPass() {
+  const r = await api('/api/admin/password', {old_password: $('cp-old').value, new_password: $('cp-new').value, new_password2: $('cp-new2').value});
+  if (r.ok) { toast(t('toast_pass_changed')); $('cp-old').value = $('cp-new').value = $('cp-new2').value = ''; }
+  else toast(r.error || t('toast_modify_fail'), true);
+}
+
+async function saveAdminPort() {
+  const newPort = parseInt($('cfg-admin-port').value);
+  const r = await api('/api/admin/config', {admin_port: newPort});
+  if (r.ok) {
+    if (r.moved) {
+      toast(t('toast_moved'));
+      setTimeout(() => location.href = location.protocol + '//' + location.hostname + ':' + newPort + '/', 900);
+    } else toast(t('toast_saved'));
+  } else toast(r.error || t('toast_save_fail'), true);
+}
+
+async function rotateNow() {
+  const r = await api('/api/admin/rotate', {});
+  toast(r.ok ? t('toast_rotated') : (r.error || t('toast_save_fail')), !r.ok);
+  if (r.ok) loadAll();
+}
+
+async function saveAuthCfg(kind) {
+  const body = kind === 'rotate'
+    ? {auth_rotate_minutes: parseInt($('cfg-rotate').value)}
+    : {session_minutes: parseInt($('cfg-session').value)};
+  const r = await api('/api/admin/config', body);
+  toast(r.ok ? t('toast_saved') : (r.error || t('toast_save_fail')), !r.ok);
+  if (r.ok) loadAll();
+}
+
+applyLang(LANG);
+loadAll();
+setInterval(loadAll, 60000);
+
+let _pwCb = null;
+function askAdminPw(cb) {
+  _pwCb = cb;
+  $('pw-mask').style.display = 'flex';
+  $('pw-input').value = '';
+  setTimeout(() => $('pw-input').focus(), 50);
+}
+function pwCancel() { $('pw-mask').style.display = 'none'; _pwCb = null; }
+function pwConfirm() {
+  const v = $('pw-input').value;
+  if (!v) { toast(t('pw_empty'), true); return; }
+  $('pw-mask').style.display = 'none';
+  const cb = _pwCb; _pwCb = null;
+  if (cb) cb(v);
+}
+</script>
+
+<div id="pw-mask" style="display:none;position:fixed;inset:0;background:rgba(2,6,16,.6);z-index:99">
+  <div style="position:absolute;top:28%;left:50%;transform:translate(-50%,-50%);background:#111c30;border:1px solid #2b3b55;border-radius:12px;padding:22px 26px;width:330px">
+    <div style="font-size:15px;font-weight:bold;margin-bottom:8px" data-i18n="pw_title">需要管理员密码确认</div>
+    <div class="muted" style="margin-bottom:12px" data-i18n="pw_hint">危险操作会立即生效，请输入当前登录管理员的密码确认。</div>
+    <input type="password" id="pw-input" data-i18n-ph="pw_ph" placeholder="管理员密码" style="width:100%" onkeydown="if(event.key==='Enter')pwConfirm()">
+    <div class="row" style="margin-top:14px">
+      <button onclick="pwConfirm()" data-i18n="btn_ok">确认</button>
+      <button class="ghost" onclick="pwCancel()" data-i18n="btn_cancel">取消</button>
+    </div>
+  </div>
+</div>
+</body>
+</html>
