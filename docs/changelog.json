@@ -1,7 +1,7 @@
 [
   {
-    "version": "1.0.0.0",
-    "date": "",
-    "notes": "Initial release."
+    "version": "1.0.0",
+    "date": "2026-12-09",
+    "notes": "Universal gateway authentication system for Windows.\n\n- Network-layer takeover of any managed ports - one unified login gate in front of your services, zero code changes to the originals and no direct-connect bypass\n- One account database for every port: per-user port ACLs, login rate limiting, forced password change on first login\n- Web admin console on port 28765: manage ports, users and permissions with live service status and hot-reloadable settings\n- Rotating auth page: the login page runs on a random port that rotates every 30 minutes\n- HTTPS for every managed port with three certificate modes: self-signed per port, bring your own cert, or a local CA signing per-port certs\n- Silent one-file installer with zero runtime dependencies; settings and data survive upgrades; uninstall with the bundled uninstaller\n\nVerify the download - SHA-256: 735cb43e6c39377bd464d7c0d21de716aa7f68772aacc22c7f0e66c2b66bddfe\n\nWebsite: https://fatfatyoung.github.io/PortFleet/"
   }
 ]
