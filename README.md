@@ -2,6 +2,8 @@
 
 **Universal gateway authentication system for Windows — take over any set of local ports and put one unified login gate in front of them.**
 
+🌐 **Website**: [fatfatyoung.github.io/PortFleet](https://fatfatyoung.github.io/PortFleet/) — features, quick start, download and changelog.
+
 > Downloads and release notes: [github.com/FatFatYoung/PortFleet/releases](https://github.com/FatFatYoung/PortFleet/releases). The auto-update feature reads this Releases feed.
 
 PortFleet sits in front of any number of local web services — any ports, HTTP and HTTPS mixed — and requires a successful login before a single request reaches them. The original sites need **zero changes and zero configuration**: they keep listening on their original ports, unmodified. PortFleet takes the traffic away at the network layer (a WinDivert driver), not by asking you to move your service behind a proxy port. There is no bypass path to close, because the program owns interception itself.
