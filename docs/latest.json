@@ -1,8 +1,17 @@
 {
   "schema": 1,
   "name": "PortFleet",
-  "version": "",
-  "pub_date": "",
-  "notes": "",
-  "downloads": []
+  "version": "1.0.0.0",
+  "pub_date": "2026-12-09",
+  "notes": "**PortFleet 1.0.0**\n\n- Network-layer takeover: one unified login gate in front of any managed ports, zero changes to the original services\n- Web admin console on port 28765: ports, users, permissions, live status\n- Rotating auth page on a random port every 30 minutes\n- HTTPS with three certificate modes\n- Silent one-file installer, uninstaller bundled",
+  "downloads": [
+    {
+      "os": "windows",
+      "arch": "x64",
+      "url": "https://github.com/FatFatYoung/PortFleet/releases/download/v1.0.0/PortFleet.exe",
+      "mirrors": [],
+      "sha256": "735cb43e6c39377bd464d7c0d21de716aa7f68772aacc22c7f0e66c2b66bddfe",
+      "size": 87237432
+    }
+  ]
 }
