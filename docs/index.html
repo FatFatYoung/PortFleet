@@ -149,7 +149,6 @@
       <a href="#download">Download</a>
       <a href="#quickstart">Quick Start</a>
       <a href="#security">Security</a>
-      <a href="#updates">Updates</a>
       <a href="#changelog">Changelog</a>
       <a href="https://github.com/FatFatYoung/PortFleet" target="_blank" rel="noopener">GitHub</a>
     </nav>
@@ -188,7 +187,6 @@
       <div class="card"><div class="ic">🔁</div><h3>Rotating Auth Page</h3><p>The login page runs on a random port that rotates every 30 minutes (60 s grace for in-flight logins) — the gate cannot be trivially fingerprinted by port scanning.</p></div>
       <div class="card"><div class="ic">🔒</div><h3>HTTPS — Three Certificate Modes</h3><p><code>auto</code> self-signed per port, <code>file</code> bring your own cert, or <code>ca</code> a local CA signs per-port certs. Pick per managed port.</p></div>
       <div class="card"><div class="ic">📦</div><h3>Silent Installer</h3><p>Double-click <code>PortFleet.exe</code>: splash, one language choice, live progress, done. Desktop &amp; Start Menu shortcuts, auto-start on logon, zero runtime dependencies on the target machine.</p></div>
-      <div class="card"><div class="ic">⬆️</div><h3>Auto Update</h3><p>The admin console watches the GitHub Releases feed and installs only after you confirm — SHA-256 digest verified, health-checked, automatic rollback on failure.</p></div>
       <div class="card"><div class="ic">🧰</div><h3>Generic by Design</h3><p>Any number of ports, HTTP and HTTPS mixed in one deployment. WebSocket, uploads, long connections and redirects all pass through intact.</p></div>
     </div>
   </div>
@@ -238,22 +236,10 @@
       <div class="card"><div class="ic">🚪</div><h3>No Bypass Path</h3><p>Interception happens below the application — clients hitting a managed port always meet the gate. Local access is gated too; only the gateway's own upstream connections use a reserved source-port range.</p></div>
       <div class="card"><div class="ic">🔑</div><h3>Strong Credentials</h3><p>PBKDF2-SHA256 password storage, login rate limiting, forced password change on first login. Admin and user sessions are separate and independently expiring.</p></div>
       <div class="card"><div class="ic">🍪</div><h3>Host-Scoped Sessions</h3><p>Session cookies are host-scoped with sliding renewal. Close all of a user's tabs and that session is cut immediately — re-verification required.</p></div>
-      <div class="card"><div class="ic">🛡️</div><h3>Verified Updates</h3><p>Updates install only after explicit administrator confirmation and SHA-256 digest verification, with health checks (<code>/ping</code> + version) and automatic rollback.</p></div>
     </div>
   </div>
 </section>
 
-<section id="updates">
-  <div class="wrap">
-    <h2>Updates</h2>
-    <p class="lead">The update channel is <b>GitHub Releases</b> — no third-party mirror dependency.</p>
-    <div class="mirror-box">
-      <p style="margin-bottom:12px">📌 <b>Update feed</b>: <code>https://github.com/FatFatYoung/PortFleet/releases</code> — the admin console checks it (first check 30 s after start, then every 4 h), shows a confirm banner with the release notes, and installs only after you approve.</p>
-      <p style="margin-bottom:12px">🔐 <b>Verification</b>: the downloaded package is checked against the release <code>asset.digest</code> (SHA-256) before install. A verified swap runs health checks and a failed update rolls back to the previous version automatically. Config, database, scheduled task and the WinDivert driver are preserved across updates.</p>
-      <p style="color:var(--muted)">This page's <code>latest.json</code> / <code>changelog.json</code> mirror the Releases feed for quick reference.</p>
-    </div>
-  </div>
-</section>
 
 <section id="changelog" class="alt">
   <div class="wrap">
