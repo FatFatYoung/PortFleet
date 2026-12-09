@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PortFleet — Universal Gateway Authentication for Windows</title>
+<meta name="description" content="PortFleet: take over any set of local ports at the network layer and put one unified login gate in front of them. Zero changes to the original services.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>">
+<style>
+  :root {
+    --bg: #0b1220; --bg2: #0f172a; --card: #131c2e; --card2: #182338;
+    --text: #e6edf7; --muted: #94a3b8; --accent: #3b82f6; --accent2: #22c55e;
+    --border: #24304a; --code-bg: #0a101c;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei", -apple-system, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.7;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  /* header */
+  header {
+    position: sticky; top: 0; z-index: 50;
+    background: rgba(11, 18, 32, .88); backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav { display: flex; align-items: center; gap: 28px; height: 62px; }
+  .logo { font-weight: 700; font-size: 18px; color: var(--text); }
+  .logo:hover { text-decoration: none; }
+  .nav nav { display: flex; gap: 22px; margin-left: auto; flex-wrap: wrap; }
+  .nav nav a { color: var(--muted); font-size: 14.5px; }
+  .nav nav a:hover { color: var(--text); text-decoration: none; }
+
+  /* hero */
+  .hero {
+    background: radial-gradient(1100px 480px at 75% -10%, rgba(59, 130, 246, .22), transparent 60%),
+                radial-gradient(800px 420px at 12% 15%, rgba(34, 197, 94, .10), transparent 60%),
+                var(--bg);
+    padding: 88px 0 72px; text-align: center;
+  }
+  .hero h1 { font-size: 46px; letter-spacing: .5px; margin-bottom: 14px; }
+  .hero .sub { font-size: 20px; color: var(--muted); max-width: 760px; margin: 0 auto 10px; }
+  .badges { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin: 22px 0 30px; }
+  .badge {
+    border: 1px solid var(--border); background: var(--card);
+    padding: 5px 14px; border-radius: 999px; font-size: 13px; color: var(--muted);
+  }
+  .cta { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    display: inline-block; padding: 13px 30px; border-radius: 10px; font-size: 16px;
+    font-weight: 600; transition: transform .15s, box-shadow .15s;
+  }
+  .btn:hover { text-decoration: none; transform: translateY(-2px); }
+  .btn-primary {
+    background: linear-gradient(135deg, #2563eb, #3b82f6); color: #fff;
+    box-shadow: 0 8px 26px rgba(37, 99, 235, .35);
+  }
+  .btn-ghost { border: 1px solid var(--border); color: var(--text); background: var(--card); }
+  .sha { margin-top: 16px; font-size: 12.5px; color: var(--muted); font-family: Consolas, monospace; }
+  .sha b { color: var(--accent2); font-weight: 600; }
+
+  /* sections */
+  section { padding: 72px 0; }
+  section.alt { background: var(--bg2); }
+  h2 { font-size: 30px; margin-bottom: 8px; }
+  .lead { color: var(--muted); margin-bottom: 36px; max-width: 760px; }
+
+  /* feature grid */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 22px 22px 20px;
+  }
+  .card .ic { font-size: 26px; margin-bottom: 10px; }
+  .card h3 { font-size: 17px; margin-bottom: 6px; }
+  .card p { color: var(--muted); font-size: 14.5px; }
+
+  /* steps */
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
+  .step { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 24px; }
+  .step .n {
+    width: 34px; height: 34px; border-radius: 50%; background: var(--accent);
+    color: #fff; display: flex; align-items: center; justify-content: center;
+    font-weight: 700; margin-bottom: 12px;
+  }
+  .step h3 { font-size: 16.5px; margin-bottom: 6px; }
+  .step p { color: var(--muted); font-size: 14.5px; }
+  pre {
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px;
+    padding: 16px 18px; overflow-x: auto; font-family: Consolas, monospace; font-size: 13.5px;
+    color: #7dd3fc; margin-top: 12px;
+  }
+
+  /* table */
+  table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 13px 16px; border-bottom: 1px solid var(--border); font-size: 14.5px; }
+  th { background: var(--card2); color: var(--text); }
+  td { color: var(--muted); }
+  tr:last-child td { border-bottom: none; }
+
+  /* changelog */
+  details {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px 20px; margin-bottom: 12px;
+  }
+  details[open] { border-color: var(--accent); }
+  summary { cursor: pointer; font-weight: 600; font-size: 16px; list-style: none; display: flex; gap: 12px; align-items: center; }
+  summary::-webkit-details-marker { display: none; }
+  summary .date { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: auto; }
+  details .notes { margin-top: 12px; color: var(--muted); font-size: 14.5px; white-space: pre-wrap; }
+
+  /* update box */
+  .mirror-box {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 26px;
+  }
+  .mirror-box code {
+    background: var(--code-bg); border-radius: 6px; padding: 2px 8px; font-size: 13px;
+    font-family: Consolas, monospace; color: #7dd3fc;
+  }
+
+  footer {
+    border-top: 1px solid var(--border); padding: 36px 0; color: var(--muted); font-size: 14px;
+    background: var(--bg2);
+  }
+  footer .cols { display: flex; gap: 60px; flex-wrap: wrap; }
+  footer h4 { color: var(--text); font-size: 14.5px; margin-bottom: 10px; }
+  footer a { display: block; color: var(--muted); margin-bottom: 7px; }
+  .copy { margin-top: 26px; font-size: 13px; color: #64748b; }
+  .copy a { display: inline; margin: 0; color: inherit; }
+
+  @media (max-width: 640px) {
+    .hero h1 { font-size: 32px; }
+    .hero .sub { font-size: 16.5px; }
+    .nav nav { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <a class="logo" href="#">🛡️ PortFleet</a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#download">Download</a>
+      <a href="#quickstart">Quick Start</a>
+      <a href="#security">Security</a>
+      <a href="#updates">Updates</a>
+      <a href="#changelog">Changelog</a>
+      <a href="https://github.com/FatFatYoung/PortFleet" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="wrap">
+    <h1>PortFleet</h1>
+    <p class="sub">Universal gateway authentication for Windows — take over any set of local ports and put one unified login gate in front of them.</p>
+    <p class="sub" style="font-size:15px">Network-layer capture · Zero changes to original sites · No bypass path · Single EXE</p>
+    <div class="badges">
+      <span class="badge">🪟 Windows x64</span>
+      <span class="badge">📦 Single EXE</span>
+      <span class="badge">🆓 Free for personal use</span>
+      <span class="badge">🔒 Gate in front of everything</span>
+      <span class="badge" id="badge-ver">Version <b id="v-text">…</b></span>
+    </div>
+    <div class="cta">
+      <a class="btn btn-primary" id="dl-btn" href="https://github.com/FatFatYoung/PortFleet/releases/latest" target="_blank" rel="noopener">⬇ Download Latest</a>
+      <a class="btn btn-ghost" href="https://github.com/FatFatYoung/PortFleet#readme" target="_blank" rel="noopener">📖 Documentation</a>
+      <a class="btn btn-ghost" href="https://github.com/FatFatYoung/PortFleet" target="_blank" rel="noopener">⭐ GitHub</a>
+    </div>
+    <div class="sha" id="sha-line">Loading release data…</div>
+  </div>
+</div>
+
+<section id="features">
+  <div class="wrap">
+    <h2>Features</h2>
+    <p class="lead">One gate in front of everything you manage — the original services never even know it is there.</p>
+    <div class="grid">
+      <div class="card"><div class="ic">🌐</div><h3>Network-Layer Takeover</h3><p>A WinDivert driver captures inbound TCP to every managed port and rewrites the destination to an internal shadow port. The original sites keep their ports untouched — and there is no "connect direct" bypass left open.</p></div>
+      <div class="card"><div class="ic">🔐</div><h3>Unified Authentication</h3><p>One SQLite account database gates every managed port. PBKDF2-SHA256 password storage, login rate limiting, forced password change on first login, per-user port ACLs.</p></div>
+      <div class="card"><div class="ic">🖥️</div><h3>Web Admin Console</h3><p>Fixed port <code>28765</code>. Manage ports, users and ACLs; live gateway / redirector / auth-page status; per-user online tracking; hot-reloadable settings with conflict rollback.</p></div>
+      <div class="card"><div class="ic">🔁</div><h3>Rotating Auth Page</h3><p>The login page runs on a random port that rotates every 30 minutes (60 s grace for in-flight logins) — the gate cannot be trivially fingerprinted by port scanning.</p></div>
+      <div class="card"><div class="ic">🔒</div><h3>HTTPS — Three Certificate Modes</h3><p><code>auto</code> self-signed per port, <code>file</code> bring your own cert, or <code>ca</code> a local CA signs per-port certs. Pick per managed port.</p></div>
+      <div class="card"><div class="ic">📦</div><h3>Silent Installer</h3><p>Double-click <code>PortFleet.exe</code>: splash, one language choice, live progress, done. Desktop &amp; Start Menu shortcuts, auto-start on logon, zero runtime dependencies on the target machine.</p></div>
+      <div class="card"><div class="ic">⬆️</div><h3>Auto Update</h3><p>The admin console watches the GitHub Releases feed and installs only after you confirm — SHA-256 digest verified, health-checked, automatic rollback on failure.</p></div>
+      <div class="card"><div class="ic">🧰</div><h3>Generic by Design</h3><p>Any number of ports, HTTP and HTTPS mixed in one deployment. WebSocket, uploads, long connections and redirects all pass through intact.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="download" class="alt">
+  <div class="wrap">
+    <h2>Download</h2>
+    <p class="lead">Single file for Windows x64 — download, double-click, accept UAC. Verify the SHA-256 checksum shown at the top of this page.</p>
+    <table>
+      <tr><th>File</th><th>Version</th><th>Size</th><th>SHA-256</th><th></th></tr>
+      <tr>
+        <td>PortFleet.exe</td>
+        <td id="v-table">…</td>
+        <td id="size-table">…</td>
+        <td id="sha-table" style="font-family:Consolas,monospace;font-size:12px">…</td>
+        <td><a class="btn btn-primary" style="padding:8px 18px;font-size:14px" id="dl-table-btn" href="https://github.com/FatFatYoung/PortFleet/releases/latest" target="_blank" rel="noopener">Download</a></td>
+      </tr>
+    </table>
+  </div>
+</section>
+
+<section id="quickstart">
+  <div class="wrap">
+    <h2>Quick Start</h2>
+    <p class="lead">Three steps — no command line required.</p>
+    <div class="steps">
+      <div class="step"><div class="n">1</div><h3>Download &amp; Double-Click</h3><p>Run <code>PortFleet.exe</code> and accept the UAC prompt. It installs to <code>%SystemDrive%\PortFleet</code>, registers auto-start and starts the service immediately.</p></div>
+      <div class="step"><div class="n">2</div><h3>Sign In</h3><p>The admin console opens automatically (or visit it directly). Sign in with <code>admin</code> / <code>admin</code> and set a new password — forced on first login.</p><pre>http://127.0.0.1:28765</pre></div>
+      <div class="step"><div class="n">3</div><h3>Add Ports &amp; Users</h3><p>Add the ports you want to gate, create users, assign per-user port ACLs. External clients hitting any managed port now meet a login — before a single request reaches your services.</p></div>
+    </div>
+    <table style="margin-top:28px">
+      <tr><th>System Requirements</th><th>Details</th></tr>
+      <tr><td>Operating system</td><td>Windows 10 / 11 / Server (x64)</td></tr>
+      <tr><td>Dependencies</td><td>None — Python runtime, Node gateway, driver and pages are bundled inside the EXE</td></tr>
+      <tr><td>Rights</td><td>Administrator (driver install + traffic capture) — the installer requests elevation automatically</td></tr>
+      <tr><td>Ports</td><td>Your managed ports + admin console 28765 (configurable); the auth page rotates on random ports</td></tr>
+    </table>
+  </div>
+</section>
+
+<section id="security" class="alt">
+  <div class="wrap">
+    <h2>Security</h2>
+    <p class="lead">A gate is only as good as its worst bypass. PortFleet removes the bypass paths instead of documenting them.</p>
+    <div class="grid">
+      <div class="card"><div class="ic">🚪</div><h3>No Bypass Path</h3><p>Interception happens below the application — clients hitting a managed port always meet the gate. Local access is gated too; only the gateway's own upstream connections use a reserved source-port range.</p></div>
+      <div class="card"><div class="ic">🔑</div><h3>Strong Credentials</h3><p>PBKDF2-SHA256 password storage, login rate limiting, forced password change on first login. Admin and user sessions are separate and independently expiring.</p></div>
+      <div class="card"><div class="ic">🍪</div><h3>Host-Scoped Sessions</h3><p>Session cookies are host-scoped with sliding renewal. Close all of a user's tabs and that session is cut immediately — re-verification required.</p></div>
+      <div class="card"><div class="ic">🛡️</div><h3>Verified Updates</h3><p>Updates install only after explicit administrator confirmation and SHA-256 digest verification, with health checks (<code>/ping</code> + version) and automatic rollback.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="updates">
+  <div class="wrap">
+    <h2>Updates</h2>
+    <p class="lead">The update channel is <b>GitHub Releases</b> — no third-party mirror dependency.</p>
+    <div class="mirror-box">
+      <p style="margin-bottom:12px">📌 <b>Update feed</b>: <code>https://github.com/FatFatYoung/PortFleet/releases</code> — the admin console checks it (first check 30 s after start, then every 4 h), shows a confirm banner with the release notes, and installs only after you approve.</p>
+      <p style="margin-bottom:12px">🔐 <b>Verification</b>: the downloaded package is checked against the release <code>asset.digest</code> (SHA-256) before install. A verified swap runs health checks and a failed update rolls back to the previous version automatically. Config, database, scheduled task and the WinDivert driver are preserved across updates.</p>
+      <p style="color:var(--muted)">This page's <code>latest.json</code> / <code>changelog.json</code> mirror the Releases feed for quick reference.</p>
+    </div>
+  </div>
+</section>
+
+<section id="changelog" class="alt">
+  <div class="wrap">
+    <h2>Changelog</h2>
+    <p class="lead">Full history on <a href="https://github.com/FatFatYoung/PortFleet/releases" target="_blank" rel="noopener">GitHub Releases</a>.</p>
+    <div id="changelog-list"><p style="color:var(--muted)">Loading…</p></div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="cols">
+      <div>
+        <h4>🛡️ PortFleet</h4>
+        <p style="max-width:300px">Universal gateway authentication for Windows.<br>One gate in front of everything you manage.</p>
+      </div>
+      <div>
+        <h4>Resources</h4>
+        <a href="https://github.com/FatFatYoung/PortFleet" target="_blank" rel="noopener">GitHub Repository</a>
+        <a href="https://github.com/FatFatYoung/PortFleet/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/FatFatYoung/PortFleet/blob/main/README.md" target="_blank" rel="noopener">Documentation</a>
+      </div>
+      <div>
+        <h4>Related Projects</h4>
+        <a href="https://github.com/FatFatYoung/html-FileNest" target="_blank" rel="noopener">html-FileNest</a>
+        <a href="https://github.com/FatFatYoung/AppNetCage" target="_blank" rel="noopener">AppNetCage</a>
+        <a href="https://github.com/FatFatYoung/PortPier" target="_blank" rel="noopener">PortPier</a>
+        <a href="https://github.com/FatFatYoung/htmlFileAgent" target="_blank" rel="noopener">htmlFileAgent</a>
+      </div>
+    </div>
+    <div class="copy"><a href="https://github.com/FatFatYoung" target="_blank" rel="noopener">©FatFatYoung</a> · Hosted on GitHub Pages</div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  function fmtSize(n) {
+    if (!n) return '—';
+    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+    return Math.round(n / 1024) + ' KB';
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+
+  // latest.json: version / download / checksum data
+  fetch('latest.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+    var d = (j.downloads || [])[0] || {};
+    var v = j.version || '';
+    if (v) {
+      document.getElementById('v-text').textContent = 'v' + v;
+      document.getElementById('v-table').textContent = 'v' + v;
+    } else {
+      document.getElementById('sha-line').textContent = 'First release is in preparation — watch GitHub Releases.';
+    }
+    if (d.size) document.getElementById('size-table').textContent = fmtSize(d.size);
+    if (d.sha256) {
+      var s = d.sha256;
+      document.getElementById('sha-line').innerHTML =
+        'SHA-256: <b>' + esc(s.slice(0, 16)) + '</b>' + esc(s.slice(16)) +
+        (j.pub_date ? ' &nbsp;·&nbsp; Released ' + esc(j.pub_date) : '');
+      document.getElementById('sha-table').textContent = s.slice(0, 16) + '…';
+    }
+    if (d.url) {
+      document.getElementById('dl-btn').href = d.url;
+      document.getElementById('dl-table-btn').href = d.url;
+    }
+    if (j.notes) {
+      var c = document.getElementById('changelog-list');
+      c.innerHTML = '<details open><summary>v' + esc(v) + ' <span class="date">' + esc(j.pub_date || '') + '</span></summary>' +
+        '<div class="notes">' + esc(j.notes) + '</div></details>';
+      loadHistory(v);
+    } else {
+      loadHistory('');
+    }
+  })['catch'](function () {
+    document.getElementById('sha-line').textContent = 'Release data unavailable — please download from GitHub Releases.';
+    loadHistory('');
+  });
+
+  // changelog.json: release history
+  function loadHistory(skipVer) {
+    fetch('changelog.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (list) {
+      var c = document.getElementById('changelog-list');
+      var html = c.innerHTML === '' || c.textContent.indexOf('Loading') >= 0 ? '' : c.innerHTML;
+      (list || []).forEach(function (it) {
+        if (it.version === skipVer) return;
+        html += '<details><summary>v' + esc(it.version) +
+          ' <span class="date">' + esc(it.date || '') + '</span></summary>' +
+          '<div class="notes">' + esc(it.notes || '') + '</div></details>';
+      });
+      if (html) c.innerHTML = html;
+    })['catch'](function () {});
+  }
+})();
+</script>
+</body>
+</html>
