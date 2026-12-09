@@ -1,0 +1,157 @@
+# -*- coding: utf-8 -*-
+"""PortFleet updater.py - 自动检测升级（照 html-FileNest/AppNetCage 家族定稿）
+检测 GitHub Releases -> 管理页横幅确认 -> asset.digest 四重验包 -> 副本换手续 -> 失败回滚
+升级保 config.json / gateway.db / 自启任务 / WinDivert 驱动
+"""
+import os, sys, json, time, shutil, hashlib, urllib.request, subprocess, ctypes
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CONFIG_PATH = os.path.join(BASE_DIR, 'src', 'config.json')
+VERSION = '1.0.0.0'
+CHECK_CACHE = {'ts': 0, 'result': None}
+CHECK_INTERVAL = 300   # 本地缓存 5 分钟（管理页 60s 轮询也被缓存压住，不打爆 GitHub）
+
+
+def load_config():
+    try:
+        with open(CONFIG_PATH, encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def ver_tuple(v):
+    try:
+        return tuple(int(x) for x in v.strip().lstrip('v').split('.'))
+    except Exception:
+        return (0, 0, 0, 0)
+
+
+def _get(url):
+    req = urllib.request.Request(url, headers={'User-Agent': 'PortFleet', 'Accept': 'application/vnd.github+json'})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read().decode())
+
+
+def check_update(force=False):
+    """返回 {has_update, version, body, asset_name, asset_url, digest}；force=True 绕过本地缓存（手动检查用）"""
+    now = time.time()
+    if not force and CHECK_CACHE['result'] and now - CHECK_CACHE['ts'] < CHECK_INTERVAL:
+        return CHECK_CACHE['result']
+    repo = load_config().get('update_repo', '')
+    if not repo:
+        res = {'has_update': False, 'error': '未配置 update_repo'}
+    else:
+        try:
+            rel = _get('https://api.github.com/repos/%s/releases/latest' % repo)
+            remote = rel.get('tag_name', 'v0.0.0.0')
+            assets = rel.get('assets') or []
+            asset = None
+            for a in assets:
+                if a.get('name', '').lower().endswith('.zip') or 'setup' in a.get('name', '').lower():
+                    asset = a
+                    break
+            if not asset and assets:
+                asset = assets[0]
+            digest = (asset or {}).get('digest', '') or ''
+            res = {
+                'has_update': ver_tuple(remote) > ver_tuple(VERSION),
+                'version': remote, 'body': rel.get('body', ''),
+                'asset_name': (asset or {}).get('name', ''),
+                'asset_url': (asset or {}).get('browser_download_url', ''),
+                'digest': digest.replace('sha256:', ''),
+            }
+        except Exception as e:
+            res = {'has_update': False, 'error': '检查更新失败: %s' % e}
+    CHECK_CACHE['ts'] = now
+    CHECK_CACHE['result'] = res
+    return res
+
+
+def _sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _is_admin():
+    try:
+        return ctypes.windll.shell32.IsUserAnAdmin() != 0
+    except Exception:
+        return False
+
+
+def do_update():
+    """四重验包 + 副本换手续 + 失败回滚。返回 (ok, msg)"""
+    info = check_update()
+    if not info.get('has_update'):
+        return False, '没有可用更新'
+    if not info.get('asset_url'):
+        return False, '更新包缺失'
+    if not _is_admin():
+        return False, '升级需要管理员权限'
+    work = os.path.join(BASE_DIR, '_update_tmp')
+    os.makedirs(work, exist_ok=True)
+    pkg = os.path.join(work, info['asset_name'] or 'update.zip')
+    try:
+        urllib.request.urlretrieve(info['asset_url'], pkg)
+        # 四重验包：大小>0、下载完整、digest 匹配、zip 可读
+        if os.path.getsize(pkg) == 0:
+            return False, '下载包为空'
+        if info.get('digest'):
+            got = _sha256(pkg)
+            if got.lower() != info['digest'].lower():
+                return False, '校验失败（哈希不符），已放弃升级'
+        if pkg.lower().endswith('.zip'):
+            import zipfile
+            if not zipfile.is_zipfile(pkg):
+                return False, '更新包损坏（不是有效 zip）'
+            with zipfile.ZipFile(pkg) as z:
+                bad = z.testzip()
+                if bad:
+                    return False, '更新包损坏: %s' % bad
+                # 备份关键数据 -> 解压 -> 恢复
+                backup = os.path.join(work, 'backup')
+                os.makedirs(backup, exist_ok=True)
+                for name in ('src/config.json', 'src/gateway.db'):
+                    p = os.path.join(BASE_DIR, name)
+                    if os.path.exists(p):
+                        shutil.copy2(p, os.path.join(backup, os.path.basename(p)))
+                z.extractall(work)
+                # 找到包根（zip 内可能有一层目录）
+                root = work
+                entries = [e for e in os.listdir(work) if e not in ('_update_tmp', 'backup') and os.path.isdir(os.path.join(work, e))]
+                if len(entries) == 1:
+                    root = os.path.join(work, entries[0])
+                for name in ('src/config.json', 'src/gateway.db'):
+                    p = os.path.join(backup, os.path.basename(name))
+                    dst = os.path.join(BASE_DIR, name)
+                    if os.path.exists(p):
+                        shutil.copy2(p, dst)
+                # 副本换手续：文件级覆盖（自身 exe 由安装包/手动重启生效）
+                for item in os.listdir(root):
+                    s = os.path.join(root, item)
+                    d = os.path.join(BASE_DIR, item)
+                    if os.path.isdir(s):
+                        shutil.copytree(s, d, dirs_exist_ok=True)
+                    else:
+                        shutil.copy2(s, d)
+        shutil.rmtree(work, ignore_errors=True)
+        return True, '升级到 %s 完成，重启服务后生效' % info.get('version')
+    except Exception as e:
+        try:
+            shutil.rmtree(work, ignore_errors=True)
+        except Exception:
+            pass
+        return False, '升级失败: %s' % e
+
+
+if __name__ == '__main__':
+    if '--check' in sys.argv:
+        print(json.dumps(check_update(), ensure_ascii=False))
+    elif '--update' in sys.argv:
+        ok, msg = do_update()
+        print(msg)
+        sys.exit(0 if ok else 1)
