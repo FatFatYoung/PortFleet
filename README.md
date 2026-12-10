@@ -27,9 +27,10 @@ One account database, one admin console, one login gate for everything you manag
 - One **SQLite account database** gates access to every managed port
 - **PBKDF2-SHA256** password storage, login rate limiting, forced password change on first login
 - **Per-user port ACLs** — decide precisely which user may reach which managed ports
-- **Per-port sign-in switch** (optional): `auth: off` lets a managed port skip the login wall while still going through the gateway (HTTPS proxying and logging intact); default is `required`, and a port can never be both sign-off and fully bypassed
+- **Per-port sign-in switch** (optional): `auth: off` lets a managed port skip the login wall while still going through the gateway (HTTPS proxying and access logging intact); default is `required`, and a port can never be both sign-off and fully bypassed
 - Session cookies are **host-scoped** with sliding renewal; a logged-in user stays logged in across auth-page port rotations and gateway restarts within the session window
 - **Local access is gated too** — requests to localhost or the machine's own IP go through the gateway like any other client; only the gateway's own upstream connections are exempted via a reserved source-port range
+- **Full access & audit logging** — one JSONL trail records every request and login with the complete IP chain (LAN and public), plus who did what in the admin console (see **Access & audit log**)
 - Admin console has its own account, its own session lifetime and its own password
 
 ### Web admin console
@@ -40,6 +41,17 @@ One account database, one admin console, one login gate for everything you manag
 - **Per-user online status** (green/red dot) and a "Users online" stat; closing all of a user's tabs disconnects that session immediately (re-verification required)
 - One-click updates with a confirm banner (see **Auto update**)
 - Every page is an **independent `.html` file** — no HTML embedded in code
+
+### Access & audit log
+
+Everything a user or an admin does lands in one JSONL trail at `logs\access-YYYY-MM-DD.log` (UTC ISO timestamps, one JSON object per line):
+
+- **`access`** rows — every HTTP request through the gateway: `user` (or `anonymous` before sign-in), managed `port`, `method`, `path`, `status`, plus the full IP chain — `client_ip` (direct source: the client's LAN IP or its NAT egress public IP), `server_ip` (which local interface was hit), `xff` / `real_ip` (original IPs behind a reverse proxy) — and `host` / `ua`
+- **`ws`** rows — WebSocket upgrades (101 allowed / 403 rejected)
+- **`login`** rows — website sign-in attempts (success / wrong credentials / rate-limited) with the same IP fields
+- **`admin`** rows — who did what in the admin console: port add/del (incl. ACL revocation), user add/del, password resets and changes, ACL changes, forced sign-outs, config changes, auth-page rotations, update installs and console logins (`action`, `target`, `ok`, `reason`)
+
+Heartbeat polling is not logged. Files rotate by day; nothing leaves the machine.
 
 ### Rotating auth page
 
