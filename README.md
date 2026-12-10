@@ -17,7 +17,7 @@ One account database, one admin console, one login gate for everything you manag
 - A **WinDivert driver** captures inbound TCP to every managed port and rewrites the destination to an internal shadow port — the packet never reaches the original listener while the port is managed
 - **Zero changes to original sites**: no proxy flag, no port change, no configuration of any kind on the existing services
 - **No bypass path**: interception happens below the application. Pointing a client at the managed port from outside always hits the gate — there is no "connect direct" route left open, unless you explicitly open one per port with a `bypass` source scope (never the default)
-- **Per-source takeover policy** (optional): each managed port sets `local` / `lan` / `wan` independently to `takeover` (through the gateway), `bypass` (straight to the original site) or `deny` (dropped at the network layer, silently); default is `takeover` for all three
+- **Takeover mode per port** (optional): one nested choice per port — `intranet` (local sources only), `lan` (local + LAN) or `internet` (all sources; default) — sources outside the chosen mode are dropped at the network layer (silently)
 - Works for **any number of ports**; HTTP and HTTPS can be mixed in one deployment
 - **WebSocket, uploads, long connections and redirects** all pass through; WS upgrades are authenticated and proxied full-duplex
 - Managed ports can be added or removed at runtime from the admin console — capture rules reload without restarting anything
