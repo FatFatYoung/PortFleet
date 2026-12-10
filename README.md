@@ -16,7 +16,8 @@ One account database, one admin console, one login gate for everything you manag
 
 - A **WinDivert driver** captures inbound TCP to every managed port and rewrites the destination to an internal shadow port — the packet never reaches the original listener while the port is managed
 - **Zero changes to original sites**: no proxy flag, no port change, no configuration of any kind on the existing services
-- **No bypass path**: interception happens below the application. Pointing a client at the managed port from outside always hits the gate — there is no "connect direct" route left open
+- **No bypass path**: interception happens below the application. Pointing a client at the managed port from outside always hits the gate — there is no "connect direct" route left open, unless you explicitly open one per port with a `bypass` source scope (never the default)
+- **Per-source takeover policy** (optional): each managed port sets `local` / `lan` / `wan` independently to `takeover` (through the gateway), `bypass` (straight to the original site) or `deny` (dropped at the network layer, silently); default is `takeover` for all three
 - Works for **any number of ports**; HTTP and HTTPS can be mixed in one deployment
 - **WebSocket, uploads, long connections and redirects** all pass through; WS upgrades are authenticated and proxied full-duplex
 - Managed ports can be added or removed at runtime from the admin console — capture rules reload without restarting anything
@@ -26,6 +27,7 @@ One account database, one admin console, one login gate for everything you manag
 - One **SQLite account database** gates access to every managed port
 - **PBKDF2-SHA256** password storage, login rate limiting, forced password change on first login
 - **Per-user port ACLs** — decide precisely which user may reach which managed ports
+- **Per-port sign-in switch** (optional): `auth: off` lets a managed port skip the login wall while still going through the gateway (HTTPS proxying and logging intact); default is `required`, and a port can never be both sign-off and fully bypassed
 - Session cookies are **host-scoped** with sliding renewal; a logged-in user stays logged in across auth-page port rotations and gateway restarts within the session window
 - **Local access is gated too** — requests to localhost or the machine's own IP go through the gateway like any other client; only the gateway's own upstream connections are exempted via a reserved source-port range
 - Admin console has its own account, its own session lifetime and its own password
@@ -203,7 +205,8 @@ Double-click `uninstall.exe` in the install directory (UAC elevation is requeste
 | `ui_lang` | `"en"` | web UI language at first visit (`en` / `zh`, picked in the installer); switchable in every UI and persisted server-side |
 | `session_minutes` | *(none)* | gateway session lifetime in minutes (takes priority over legacy `session_hours`); configurable in the console |
 | `update_repo` | — | `owner/repo` for update checks (same feed as the Releases page) |
-| `gateway_ports` | `[]` | managed ports: `{name, listen, target, scheme, cert_mode?, cert?, key?}`; empty `target` = `http://<the IP the client used>:<listen>` |
+| `gateway_ports` | `[]` | managed ports: `{name, listen, target, scheme, cert_mode?, cert?, key?}`; empty `target` = `http://<the IP the client used>:<listen>`; optional per-port `auth` (`required` default / `off` = no sign-in), `scope` (`{local, lan, wan: takeover\|bypass\|deny}`, default all `takeover`) and `extra` (per-class extra CIDR lists merged into that class) |
+| `net_classes` | *(built-in)* | how source IPs are classified for `scope`: `{local, lan, wan: [CIDR, ...]}`; built-in defaults = loopback for `local`, RFC 1918 / link-local / ULA for `lan`; anything unclassified counts as `wan` (conservative), and self-access (source = destination) is always `local` |
 
 Port constraints the program enforces for you: the auth page never binds a managed port or the admin port; shadow ports are drawn from a dedicated range (40000–46999, away from the Windows ephemeral range) and self-heal automatically if one is ever occupied.
 
