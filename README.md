@@ -33,7 +33,7 @@ One account database, one admin console, one login gate for everything you manag
 ### Web admin console
 
 - Fixed configurable port, default **`28765`** — `admin_port` changes take effect immediately (hot reload) and roll back automatically if the new port is busy
-- Manage takeover ports (`{name, listen, target, scheme, cert_mode, cert, key}`), users and per-user port ACLs — `target` is optional: leave it empty and the gateway auto-targets `http://<the IP the client used>:<listen>` (it connects back through the same address the client reached, which is what IP-bound sites such as IIS bindings require; if the site only listens on `127.0.0.1`, the gateway detects that and connects there instead; fill it only for advanced setups, e.g. a backend on another host or port)
+- Manage takeover ports (`{name, listen, target, scheme, cert_mode, cert, key}`), users and per-user port ACLs — `target` is optional: leave it empty and the gateway auto-targets `http://<the IP the client used>:<listen>` (it connects back through the same address the client reached, which is what IP-bound sites such as IIS bindings require; if the site only listens on `127.0.0.1`, the gateway detects that and connects there instead; fill it only for advanced setups, e.g. a backend on another host or port). With an explicit `target`, the request's Host header is rewritten to the target's own host name (standard reverse-proxy behavior); with an empty `target`, the Host the client used passes through unchanged
 - Change the admin password; monitor gateway / redirector / auth-page status
 - **Per-user online status** (green/red dot) and a "Users online" stat; closing all of a user's tabs disconnects that session immediately (re-verification required)
 - One-click updates with a confirm banner (see **Auto update**)
@@ -102,7 +102,7 @@ Walkthrough:
 1. An external client connects to a managed port. The WinDivert driver matches the inbound flow and the redirector rewrites **only the destination port** to the gateway's shadow port. Rewriting the IP would get the packet dropped by the stack, so the IP is never touched.
 2. The auth gateway answers on the shadow port and checks the session cookie for that host.
 3. No cookie or an expired one: the client is redirected to the **auth page** (a random port that rotates), logs in, and receives a host-scoped session cookie.
-4. A valid cookie: the gateway proxies the request to `127.0.0.1:<managed port>` — the original site answers exactly as it always does.
+4. A valid cookie: the gateway proxies the request upstream — `127.0.0.1:<managed port>` by default (or the configured `target`), over plain HTTP or a real TLS handshake for `https` targets — the original site answers exactly as it always does.
 5. The response (body, headers, redirects, WebSocket upgrade) is relayed back unchanged. To the client, the original site looks like it always did, only behind a login.
 
 The original service still binds its original port; nothing about it is modified. Unmanage the port at any time and traffic flows as if PortFleet were never there.
@@ -205,7 +205,7 @@ Double-click `uninstall.exe` in the install directory (UAC elevation is requeste
 | `update_repo` | — | `owner/repo` for update checks (same feed as the Releases page) |
 | `gateway_ports` | `[]` | managed ports: `{name, listen, target, scheme, cert_mode?, cert?, key?}`; empty `target` = `http://<the IP the client used>:<listen>` |
 
-Port constraints the program enforces for you: the auth page never binds a managed port or the admin port; shadow ports are allocated internally and never collide.
+Port constraints the program enforces for you: the auth page never binds a managed port or the admin port; shadow ports are drawn from a dedicated range (40000–46999, away from the Windows ephemeral range) and self-heal automatically if one is ever occupied.
 
 ## Project structure
 
