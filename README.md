@@ -293,6 +293,10 @@ The web UI is self-contained: no CDN, no external fonts, no analytics, no third-
 Questions, bug reports and ideas are welcome in
 [GitHub Issues](https://github.com/FatFatYoung/PortFleet/issues).
 
+## Related projects
+
+- [LocalReverse](https://github.com/FatFatYoung/LocalReverse) — lightweight visual reverse proxy: map any local port to a target URL.
+
 ## License
 
 **Free for personal, non-commercial use.** Commercial use — any use by a company or organization, on business infrastructure, or in revenue-generating products and services — requires a **Commercial License**; contact the author via [GitHub Issues](https://github.com/FatFatYoung/PortFleet/issues).
