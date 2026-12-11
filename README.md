@@ -22,6 +22,12 @@ One account database, one admin console, one login gate for everything you manag
 - **WebSocket, uploads, long connections and redirects** all pass through; WS upgrades are authenticated and proxied full-duplex
 - Managed ports can be added or removed at runtime from the admin console — capture rules reload without restarting anything
 
+### Firewall — blacklist / whitelist
+
+- A global firewall in front of every managed port: **blacklist mode** drops visitors whose IP is listed and passes everyone else; **whitelist mode** passes listed visitors and drops everyone else
+- Lists hold single IPs or CIDR ranges (IPv4 / IPv6) and live in the admin console; changes hot-reload in about 5 seconds
+- Enforcement is at the network layer — a silent drop, applied before the per-port access policy. The admin console is never intercepted, so a misconfiguration can always be fixed. Dropped visitors are written to the access log as `firewall` rows
+
 ### Unified authentication
 
 - One **SQLite account database** gates access to every managed port
@@ -50,6 +56,7 @@ Everything a user or an admin does lands in one JSONL trail at `logs\access-YYYY
 - **`ws`** rows — WebSocket upgrades (101 allowed / 403 rejected)
 - **`login`** rows — website sign-in attempts (success / wrong credentials / rate-limited) with the same IP fields
 - **`admin`** rows — who did what in the admin console: port add/del (incl. ACL revocation), user add/del, password resets and changes, ACL changes, forced sign-outs, config changes, auth-page rotations, update installs and console logins (`action`, `target`, `ok`, `reason`)
+- **`firewall`** rows — visitors dropped by the global firewall: `mode`, `listed` (matched the list or not), `ip`, `port`, with the same `client_ip` / `lan_ip` / `public_ip` fields (`xff` / `real_ip` stay empty — the network layer sees no proxy headers); one row per source+port per minute, retransmits don't spam the log
 
 Heartbeat polling is not logged. Files rotate by day; nothing leaves the machine.
 
@@ -182,6 +189,7 @@ Double-click `uninstall.exe` in the install directory (UAC elevation is requeste
 | POST | `/api/admin/user-ports` | `{"username", "ports": [...]}` | Set a user's port ACL |
 | POST | `/api/admin/password` | `{"old", "new"}` | Change the admin password (re-auth on other tabs) |
 | POST | `/api/admin/config` | `{"admin_port", …}` | Edit settings; `admin_port` changes are hot-applied with conflict rollback |
+| POST | `/api/admin/firewall` | `{"mode", "ips"}` | Global visitor firewall: `off` / `blacklist` / `whitelist` + IP/CIDR list (audited as `firewall_set`) |
 | POST | `/api/admin/update-check` | — | Check the GitHub Releases feed for a new version |
 | POST | `/api/admin/update-run` | — | Download + verify (`asset.digest`) + install the update after confirmation |
 
@@ -219,6 +227,7 @@ Double-click `uninstall.exe` in the install directory (UAC elevation is requeste
 | `update_repo` | — | `owner/repo` for update checks (same feed as the Releases page) |
 | `gateway_ports` | `[]` | managed ports: `{name, listen, target, scheme, cert_mode?, cert?, key?}`; empty `target` = `http://<the IP the client used>:<listen>`; optional per-port `auth` (`required` default / `off` = no sign-in), `scope` (`{local, lan, wan: takeover\|bypass\|deny}`, default all `takeover`) and `extra` (per-class extra CIDR lists merged into that class) |
 | `net_classes` | *(built-in)* | how source IPs are classified for `scope`: `{local, lan, wan: [CIDR, ...]}`; built-in defaults = loopback for `local`, RFC 1918 / link-local / ULA for `lan`; anything unclassified counts as `wan` (conservative), and self-access (source = destination) is always `local` |
+| `firewall` | `{"mode": "off", "ips": []}` | global visitor firewall: `mode` = `off` (default) / `blacklist` (listed IPs dropped, others pass) / `whitelist` (listed IPs pass, others dropped); `ips` = single IPs or CIDRs (IPv4 / IPv6). Enforced at the network layer before `scope` and `auth`; the admin console is unaffected |
 
 Port constraints the program enforces for you: the auth page never binds a managed port or the admin port; shadow ports are drawn from a dedicated range (40000–46999, away from the Windows ephemeral range) and self-heal automatically if one is ever occupied.
 
