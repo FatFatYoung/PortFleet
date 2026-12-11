@@ -46,7 +46,7 @@ One account database, one admin console, one login gate for everything you manag
 
 Everything a user or an admin does lands in one JSONL trail at `logs\access-YYYY-MM-DD.log` (UTC ISO timestamps, one JSON object per line):
 
-- **`access`** rows — every HTTP request through the gateway: `user` (or `anonymous` before sign-in), managed `port`, `method`, `path`, `status`, plus the full IP chain — `client_ip` (direct source: the client's LAN IP or its NAT egress public IP), `server_ip` (which local interface was hit), `xff` / `real_ip` (original IPs behind a reverse proxy) — and `host` / `ua`
+- **`access`** rows — every HTTP request through the gateway: `user` (or `anonymous` before sign-in), managed `port`, `method`, `path`, `status`, plus the real client IP — `client_ip` is the visitor's actual IP (direct source as-is; when a local front proxy such as Nginx forwards in, the first `X-Forwarded-For` / `X-Real-Ip` hop is used) — with `xff` / `real_ip` kept verbatim for auditing, and `host` / `ua`; every row also carries `lan_ip` / `public_ip` side by side - a LAN visitor's public column shows the shared NAT egress (`public_egress_ip` in `config.json`), and a public visitor's LAN column is empty (their private address stays behind their own router)
 - **`ws`** rows — WebSocket upgrades (101 allowed / 403 rejected)
 - **`login`** rows — website sign-in attempts (success / wrong credentials / rate-limited) with the same IP fields
 - **`admin`** rows — who did what in the admin console: port add/del (incl. ACL revocation), user add/del, password resets and changes, ACL changes, forced sign-outs, config changes, auth-page rotations, update installs and console logins (`action`, `target`, `ok`, `reason`)
