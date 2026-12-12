@@ -308,13 +308,38 @@ The web UI is self-contained: no CDN, no external fonts, no analytics, no third-
 
 **1.1.0.0 (Latest)**
 
+**New features**
+
 - Per-port access policy: optional sign-in per port, takeover scope by source network (Local / LAN / Internet).
-- Management console revamp: four tabs (Status / Ports / Users / Firewall), traffic curves, monthly calendar.
-- Hourly traffic stats for single-day queries.
-- Full access & audit logging: real visitor IP (XFF-aware, spoof-proof), LAN + public IP columns with auto-discovered NAT egress, readable local-time timestamps.
+- Management console revamp: four tabs (Status / Ports / Users / Firewall), visitor & traffic curves with hourly drill-down for single-day queries, monthly calendar.
+- Access & audit logging: per-user access log with full IP chain, plus admin operation audit trail.
 - Global visitor firewall with blacklist / whitelist modes.
 - Bilingual UI: English / Simplified Chinese.
+
+**Improvements**
+
+- Visitor log shows LAN IP and public IP side by side; NAT egress IP is auto-discovered at startup.
+- Log timestamps use the server's local timezone in readable format.
+- Session lifetimes: admin console 12h / guest 4h, persistent across restarts.
+- Takeover mode is now a single nested selector (Local / LAN / Internet).
+- Installer windows use the project logo.
+
+**Security**
+
+- Visitor IPs are spoof-proof: X-Forwarded-For is only trusted from local proxies.
 - Single live session per account (new login takes over).
+
+**Fixes**
+
+- Shadow-port bind conflicts now self-heal instead of dead-locking.
+- Upstream Host handling fixed for third-party sites behind the gateway.
+- HTTPS upstream now speaks real TLS with SNI.
+- Deleting a managed port now revokes its user grants (fail-closed).
+- Access rows land in one log file in the installed layout.
+- The machine's own outbound traffic is no longer hijacked by the interception filter.
+- Adding an HTTPS port generates its certificate immediately (was left dead).
+- Admin console no longer crashes on the firewall panel.
+- Login form buttons respond again (inline handler escape regression).
 
 **1.0.0.0**
 
