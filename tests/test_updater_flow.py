@@ -128,6 +128,63 @@ class TestSkipAndBusy(_Base):
         self.assertEqual(snap['lastError'], '')
 
 
+class TestSpawnApplier(_Base):
+    """换手续副本：onedir 运行时整体搬运（exe+_internal）+ PF_APP_DIR 认装机目录（2026-12-12 客户机 Python DLL 报错事故）"""
+
+    def test_copy_internal_and_env(self):
+        import sys as _sys
+        fake_dir = os.path.join(self._tmp, 'fake_app')
+        os.makedirs(os.path.join(fake_dir, '_internal'), exist_ok=True)
+        fake_exe = os.path.join(fake_dir, 'PortFleet.exe')
+        with open(fake_exe, 'wb') as f:
+            f.write(b'MZ')
+        with open(os.path.join(fake_dir, '_internal', 'marker.txt'), 'w') as f:
+            f.write('x')
+        os.makedirs(updater.WORK_DIR, exist_ok=True)
+        captured = {}
+
+        def fake_popen(argv, **kw):
+            captured['argv'] = argv
+            captured['kw'] = kw
+
+        old_exe = _sys.executable
+        old_popen = updater.subprocess.Popen
+        try:
+            _sys.executable = fake_exe
+            updater.subprocess.Popen = fake_popen
+            ok, msg = updater._spawn_applier(os.path.join(self._tmp, 'tree.zip'), '9.9.9.9')
+        finally:
+            _sys.executable = old_exe
+            updater.subprocess.Popen = old_popen
+        self.assertTrue(ok, msg)
+        self.assertTrue(os.path.exists(os.path.join(updater.WORK_DIR, 'pf-apply.exe')))
+        self.assertTrue(os.path.exists(os.path.join(updater.WORK_DIR, '_internal', 'marker.txt')))
+        self.assertEqual(captured['argv'][1], '--apply-update')
+        self.assertEqual(captured['kw']['env']['PF_APP_DIR'], updater.APP_DIR)
+
+
+class TestStaleHeal(_Base):
+    def test_stale_installing_self_heals(self):
+        import json as _json
+        # 旧版本残留的 installing（无 hb/installAt）：snapshot 一读就自愈成 failed，不卡死
+        with open(updater.STATE_PATH, 'w', encoding='utf-8') as f:
+            _json.dump({'result': 'installing', 'to': '9.9.9.9',
+                        'upd': {'state': 'installing', 'latest': '9.9.9.9'}}, f)
+        snap = updater.snapshot()
+        self.assertEqual(snap['state'], 'failed')
+        self.assertEqual(snap['lastResult'], 'failed')
+        self.assertEqual(snap['lastTo'], '9.9.9.9')
+
+    def test_fresh_installing_not_healed(self):
+        import time as _time
+        updater._upd_set(state='installing', hb=_time.time(), installAt=_time.time(),
+                         latest='9.9.9.9')
+        updater._meta(result='installing', to='9.9.9.9', error='')
+        snap = updater.snapshot()
+        self.assertEqual(snap['state'], 'installing')
+        self.assertEqual(snap['lastResult'], 'installing')
+
+
 class TestApplyZip(_Base):
     def _old_tree(self):
         with open(os.path.join(self.app, 'PortFleet.exe'), 'wb') as f:
