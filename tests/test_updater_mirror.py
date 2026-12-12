@@ -7,7 +7,9 @@ mock 网络层（_urlopen / Releases API）断言：
 """
 import hashlib
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -64,14 +66,23 @@ class TestDualSourceDownload(unittest.TestCase):
     def setUp(self):
         updater._is_admin = lambda: True
         self.calls = []
+        self._tmp = tempfile.mkdtemp(prefix='pf_upd_test_')
+        self._orig_state = updater.STATE_PATH
+        self._orig_work = updater.WORK_DIR
+        updater.STATE_PATH = os.path.join(self._tmp, 'update_state.json')
+        updater.WORK_DIR = os.path.join(self._tmp, 'work')
 
     def tearDown(self):
         updater.check_update = ORIG_CHECK
         updater._urlopen = ORIG_URLOPEN
         updater._is_admin = ORIG_ADMIN
+        updater.STATE_PATH = self._orig_state
+        updater.WORK_DIR = self._orig_work
+        shutil.rmtree(self._tmp, ignore_errors=True)
 
     def _run(self, behavior):
-        """behavior(url) -> bytes 抛异常代替失败；返回 (ok, msg, 调用序)"""
+        """behavior(url) -> bytes 抛异常代替失败；返回 (ok, msg, 调用序)。
+        applier 注入假件：本组只测双源下载+验包，换手续归 test_updater_flow"""
         def fake_urlopen(req, timeout=None):
             url = getattr(req, 'full_url', str(req))
             self.calls.append(url)
@@ -79,7 +90,7 @@ class TestDualSourceDownload(unittest.TestCase):
             return _FakeResp(data)
         updater._urlopen = fake_urlopen
         updater.check_update = lambda: fake_info()
-        ok, msg = updater.do_update()
+        ok, msg = updater.do_update(applier=lambda pkg, ver: (True, 'installed'))
         return ok, msg
 
     def test_mirror_wins(self):
