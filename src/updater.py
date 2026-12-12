@@ -9,6 +9,7 @@ from admin import T   # 用户可见文案双语化（2026-12-12 杨总"肯定�
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, 'src', 'config.json')
 VERSION = '1.1.0.0'
+DEFAULT_REPO = 'FatFatYoung/PortFleet'   # 默认检查仓库（修复：config 没配 update_repo 时短路"未配置"，检查更新永远假报"已是最新"）
 MIRROR_BASE = 'https://fatfatyoung.github.io/PortFleet/'   # 官网镜像（2026-12-12 杨总定案：镜像优先、Releases 兜底）
 CHECK_CACHE = {'ts': 0, 'result': None}
 CHECK_INTERVAL = 300   # 本地缓存 5 分钟（管理页 60s 轮询也被缓存压住，不打爆 GitHub）
@@ -24,7 +25,8 @@ def load_config():
 
 def ver_tuple(v):
     try:
-        return tuple(int(x) for x in v.strip().lstrip('v').split('.'))
+        t = tuple(int(x) for x in v.strip().lstrip('v').split('.'))
+        return (t + (0, 0, 0, 0))[:4]   # 对齐 4 位（三段 tag 如 v1.1.0 与四段 VERSION 比较不漏检）
     except Exception:
         return (0, 0, 0, 0)
 
@@ -40,7 +42,7 @@ def check_update(force=False):
     now = time.time()
     if not force and CHECK_CACHE['result'] and now - CHECK_CACHE['ts'] < CHECK_INTERVAL:
         return CHECK_CACHE['result']
-    repo = load_config().get('update_repo', '')
+    repo = load_config().get('update_repo') or DEFAULT_REPO
     if not repo:
         res = {'has_update': False, 'error': T('未配置 update_repo', 'update_repo is not configured')}
     else:
