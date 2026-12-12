@@ -16,6 +16,9 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 FROZEN = getattr(sys, 'frozen', False)
 APP_DIR = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(_HERE)   # 安装根/仓库根（换手续目标）
 SRC_DIR = os.path.join(os.path.dirname(sys.executable), 'src') if FROZEN else _HERE
+if os.environ.get('PF_APP_DIR'):   # 换手续副本（pf-apply.exe 住在 pf_update\）显式认装机目录，路径基不跟 exe 走
+    APP_DIR = os.environ['PF_APP_DIR']
+    SRC_DIR = os.path.join(APP_DIR, 'src')
 BASE_DIR = APP_DIR   # 兼容旧引用
 CONFIG_PATH = os.path.join(SRC_DIR, 'config.json')
 STATE_PATH = os.path.join(SRC_DIR, 'update_state.json')   # 跳过版本 + 升级进度/结果（跨进程、跨重启）
@@ -112,8 +115,21 @@ def _meta(**kw):
     _save_state(st)
 
 
+def _heal_stale():
+    """陈旧 downloading/installing 自愈成 failed（换手续/下载进程没了回信，含旧版本无 hb 的残留状态），
+    入口不卡死、横幅走 failed 自然恢复。"""
+    u = _upd()
+    if u.get('state') in ('downloading', 'installing'):
+        hb = u.get('hb') or u.get('installAt') or u.get('checkedAt') or 0
+        if not hb or time.time() - hb > 1800:
+            msg = T('升级进程未完成', 'Update process did not complete')
+            _meta(result='failed', to=u.get('latest', ''), error=msg)
+            _upd_set(state='failed', error=msg)
+
+
 def snapshot():
     """家族 updSnapshot 同款字段（前端更新模块只认这套）"""
+    _heal_stale()
     st = load_state()
     u = st.get('upd') or {}
     return {
@@ -148,14 +164,16 @@ def skip_version(ver):
 
 
 def _busy():
-    """升级进行中判定：downloading/installing（陈旧心跳 30 分钟防锁死）"""
+    """升级进行中判定：downloading/installing（hb 心跳 30 分钟防锁死）"""
     u = _upd()
-    return u.get('state') in ('downloading', 'installing') and (time.time() - u.get('checkedAt', 0) < 1800)
+    hb = u.get('hb') or u.get('installAt') or u.get('checkedAt') or 0
+    return u.get('state') in ('downloading', 'installing') and bool(hb) and (time.time() - hb < 1800)
 
 
 def check_update(manual=False, force=False):
     """家族 checkForUpdate 同款：写状态机（available/idle）+ 返回资产信息；失败静默降级（手动才透错误）"""
     now = time.time()
+    _heal_stale()
     u = _upd()
     if u.get('state') in ('downloading', 'ready', 'installing'):
         return {'has_update': False, 'version': u.get('latest', ''), 'body': u.get('notes', ''),
@@ -491,15 +509,24 @@ def apply_update(pkg, target, app_dir=None, manage_services=True, health_fn=None
 # ---------- 下载 + 验包 + 派发换手续执行人 ----------
 
 def _spawn_applier(tree, target):
-    """frozen：复制自身到装机目录外的换手续副本，detached 拉起（副本不被停服清场收走）"""
+    """frozen：复制自身运行时整体到装机目录外的换手续副本，detached 拉起（副本不被停服清场收走）。
+    装机形态 PortFleet.exe 是 onedir 布局：光拷 exe 会 'Failed to load Python DLL'（_internal 必须一起搬）；
+    副本住在 pf_update 里路径基会漂，PF_APP_DIR 显式认回装机目录。"""
     copy = os.path.join(WORK_DIR, 'pf-apply.exe')
     try:
         shutil.copy2(sys.executable, copy)
+        internal = os.path.join(os.path.dirname(sys.executable), '_internal')
+        if os.path.isdir(internal):
+            dst = os.path.join(WORK_DIR, '_internal')
+            shutil.rmtree(dst, ignore_errors=True)
+            shutil.copytree(internal, dst)
     except Exception as e:
         return False, T('升级执行副本创建失败: %s', 'Cannot create updater copy: %s') % e
     out = open(os.path.join(WORK_DIR, 'apply.log'), 'a', encoding='utf-8', errors='replace')
     try:
-        subprocess.Popen([copy, '--apply-update', tree, target], cwd=WORK_DIR,
+        env = dict(os.environ)
+        env['PF_APP_DIR'] = APP_DIR
+        subprocess.Popen([copy, '--apply-update', tree, target], cwd=WORK_DIR, env=env,
                          creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
                          stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     finally:
@@ -528,7 +555,7 @@ def update_download():
     _upd_set(state='downloading', latest=str(info.get('version') or '').lstrip('v'),
              notes=info.get('body', ''), assetName=info.get('asset_name', ''),
              assetUrl=info.get('asset_url', ''), mirrorUrl=info.get('mirror_url', ''),
-             digest=info.get('digest', ''), dlBytes=0, error='')
+             digest=info.get('digest', ''), dlBytes=0, error='', hb=time.time())
     try:
         # 双源下载：官网镜像优先、Releases 兜底；每源都过"大小>0 + digest 验真"，验不过换源再试，全不过拒装
         srcs = [x for x in (info.get('mirror_url'), info.get('asset_url')) if x]
@@ -549,7 +576,7 @@ def update_download():
                             break
                         f.write(chunk)
                         done += len(chunk)
-                        _upd_set(dlBytes=done, assetSize=total)
+                        _upd_set(dlBytes=done, assetSize=total, hb=time.time())
             except Exception as e:
                 err = e
                 continue
@@ -584,7 +611,7 @@ def update_install(applier=None, pkg=None):
     if not _is_admin():
         return False, T('升级需要管理员权限', 'Administrator rights required to update')
     fn = applier or (_spawn_applier if FROZEN else apply_update)
-    _upd_set(state='installing')
+    _upd_set(state='installing', hb=time.time(), installAt=time.time())
     _meta(result='installing', to=target, error='')
     try:
         ok, msg = fn(pkg, target)
