@@ -493,7 +493,13 @@ if __name__ == '__main__':
         target = args[i + 2] if len(args) > i + 2 else ''
         sys.path.insert(0, SRC_DIR)
         import updater
-        ok, msg = updater.apply_update(pkg, target)
+        try:
+            ok, msg = updater.apply_update(pkg, target)
+        except Exception:
+            # 崩了也不许弹错误框挂死（僵尸会占着换手续副本的锁）：写日志直接退
+            import traceback
+            log('apply-update CRASH:\n' + traceback.format_exc())
+            sys.exit(1)
         log('apply-update pkg=%s target=%s -> %s: %s' % (pkg, target, ok, msg))
         sys.exit(0 if ok else 1)
     else:

@@ -38,7 +38,45 @@ def trash(path):
     sp.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, timeout=300)
 
 
+def assert_bundle_fresh():
+    """打包新鲜度哨兵：烤进 exe 的 updater.apply_update 行号必须与 src 一致。
+    防 PyInstaller 复用 src\__pycache__ 旧 pyc 把修复前的旧代码烤进包（2026-12-12 事故）。"""
+    import ast, marshal, types
+    from PyInstaller.archive.readers import CArchiveReader, ZlibArchiveReader
+    exe = os.path.join(DIST, 'PortFleet', 'PortFleet.exe')
+    ar = CArchiveReader(exe)
+    pyz_name = [n for n in ar.toc if 'PYZ' in n][0]
+    tmp = os.path.join(DIST, '_freshchk.pyz')
+    with open(tmp, 'wb') as f:
+        f.write(ar.extract(pyz_name))
+    z = ZlibArchiveReader(tmp)
+    code = marshal.loads(z.extract('updater', '.'))
+    bundle_ln = None
+    for c in code.co_consts:
+        if isinstance(c, types.CodeType) and c.co_name == 'apply_update':
+            bundle_ln = c.co_firstlineno
+    src_ln = None
+    tree = ast.parse(open(os.path.join(SRC, 'updater.py'), encoding='utf-8').read())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == 'apply_update':
+            src_ln = node.lineno
+    os.remove(tmp)
+    print('freshness: bundle apply_update@%s vs src@%s' % (bundle_ln, src_ln))
+    if bundle_ln != src_ln:
+        print('BUILD FAIL: bundle code is STALE (pyc cache) - clean and rebuild')
+        sys.exit(1)
+
+
 def main():
+    # 0) 清缓存：PyInstaller 会复用 src\__pycache__ 旧 pyc / build\ 旧分析缓存，
+    #    把修复前的旧代码烤进包（2026-12-12 换手续修复漏打包事故）——打包前全部冲掉
+    pycache = os.path.join(SRC, '__pycache__')
+    if os.path.exists(pycache):
+        shutil.rmtree(pycache, ignore_errors=True)
+    if os.path.exists(BUILD):
+        shutil.rmtree(BUILD, ignore_errors=True)
+    if os.path.exists(DIST):
+        shutil.rmtree(DIST, ignore_errors=True)
     os.makedirs(DIST, exist_ok=True)
 
     # 1) gateway.exe
@@ -62,6 +100,9 @@ def main():
          '--hidden-import', 'cryptography', '--hidden-import', 'waitress', '--hidden-import', 'flask',
          '--add-data', windivert_dll + ';pydivert/windivert_dll',
          os.path.join(SRC, 'launcher.py')])
+
+    # 打包新鲜度哨兵：确认烤进去的不是旧 pyc（否则当场炸）
+    assert_bundle_fresh()
 
     # 3) 组装 payload
     payload_dir = os.path.join(BUILD, 'payload')
