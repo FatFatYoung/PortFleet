@@ -4,7 +4,7 @@
 
 🌐 **Website**: [fatfatyoung.github.io/PortFleet](https://fatfatyoung.github.io/PortFleet/) — features, quick start, download and changelog.
 
-> Downloads and release notes: [github.com/FatFatYoung/PortFleet/releases](https://github.com/FatFatYoung/PortFleet/releases). The auto-update feature reads this Releases feed.
+> Downloads and release notes: [github.com/FatFatYoung/PortFleet/releases](https://github.com/FatFatYoung/PortFleet/releases). The auto-update feature reads this Releases feed; downloads try the website mirror first and fall back to this page.
 
 PortFleet sits in front of any number of local web services — any ports, HTTP and HTTPS mixed — and requires a successful login before a single request reaches them. The original sites need **zero changes and zero configuration**: they keep listening on their original ports, unmodified. PortFleet takes the traffic away at the network layer (a WinDivert driver), not by asking you to move your service behind a proxy port. There is no bypass path to close, because the program owns interception itself.
 
@@ -94,6 +94,7 @@ Same design as the html-FileNest / AppNetCage family:
 - The admin console detects new releases (first check 30 s after start, then every 4 h; the page re-polls every 60 s) and shows a banner + dialog with the release notes
 - The update installs **only after the administrator confirms** — nothing is ever swapped silently
 - The downloaded package is verified against the release **`asset.digest`** (SHA-256) before install
+- The package downloads from the website mirror first and falls back to GitHub Releases — both sources pass the same digest verification
 - Config, database, scheduled task and the WinDivert driver are preserved across updates
 - A verified swap with health checks (`/ping` + version metadata); a failed update **rolls back** to the previous version automatically
 
@@ -140,7 +141,7 @@ The original service still binds its original port; nothing about it is modified
 
 ### Install (typical)
 
-1. Download `PortFleet.exe` from the [Releases](https://github.com/FatFatYoung/PortFleet/releases) page.
+1. Download `PortFleet.exe` from the [website](https://fatfatyoung.github.io/PortFleet/) (fast mirror) or the [Releases](https://github.com/FatFatYoung/PortFleet/releases) page.
 2. Double-click it on the server and accept the UAC prompt.
 3. Open `http://127.0.0.1:28765` (or double-click the desktop shortcut — the page opens automatically), sign in with `admin` / `admin` and set a new password (forced on first login).
 4. Add the ports you want to manage, create users, assign per-user port ACLs.
