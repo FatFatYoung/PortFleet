@@ -658,7 +658,13 @@ async function loadTraffic(p) {
 /* ===================== 登录/更新 ===================== */
 async function adminLogin() {
   const r = await api('/api/admin/login', {username: $('li-user').value, password: $('li-pass').value});
-  if (r.ok) { $('login-mask').style.display = 'none'; loadAll(); }
+  if (r.ok) {
+    $('login-mask').style.display = 'none';
+    loadAll();
+    // 登录后补快轮询（页面加载时的快轮询都在登录前被 401 吃掉，不能干等 60s）
+    setTimeout(updPoll, 3000);
+    setTimeout(updPoll, 9000);
+  }
   else toast(r.error || t('toast_login_fail'), true);
 }
 
@@ -734,7 +740,8 @@ function updUpgraded() {
   setTimeout(function () { location.reload(); }, 2500);
 }
 function updGo() {
-  var s = UPD.snap; if (!s || UPD.installing) return;
+  var s = UPD.snap; if (!s) return;
+  if (UPD.installing) { toast(t('upd_installing')); return; }
   updEls();
   var info = UPD.dlg.querySelector('#upd-info');
   var barwrap = UPD.dlg.querySelector('#upd-barwrap');
@@ -771,8 +778,8 @@ function updGo() {
     info.textContent = t('upd_failed', {e: String((e && e.message) || e)});
   });
 }
-function updGet() {
-  return fetch('/api/admin/update-check', {credentials: 'same-origin'}).then(function (r) {
+function updGet(manual) {
+  return fetch('/api/admin/update-check' + (manual ? '?manual=1' : ''), {credentials: 'same-origin'}).then(function (r) {
     if (r.status === 404) return null;
     return r.json();
   })['catch'](function () { return 'err'; });
@@ -807,8 +814,10 @@ function updRender() {
 }
 /* —— 版本号小字点击 = 手动检查更新入口：有新版/更新进行中→更新模块；已最新→提示 —— */
 function manualCheck() {
-  if (UPD.snap && UPD.snap.state && UPD.snap.state !== 'idle') { updOpenDlg(); return; }
-  updGet().then(function (r) {
+  // 只有升级进行中才拿旧快照直接弹进度；其余一律真查（防陈旧快照弹出已跳过版本）
+  if (UPD.installing || (UPD.snap && (UPD.snap.state === 'installing' || UPD.snap.state === 'downloading'))) { updOpenDlg(); return; }
+  toast(t('checking'));
+  updGet(true).then(function (r) {
     if (r === 'err' || r === null) { toast(t('check_failed'), true); return; }
     UPD.snap = r;
     updRender();
@@ -827,8 +836,8 @@ function updPoll() {
     UPD.snap = r;
     if (UPD.installing) {
       if (r.current && UPD.preVer && r.current !== UPD.preVer) { updUpgraded(); return; }
-      if (r.state !== 'failed') return;
-      // 后端已自愈成 failed（换手续进程没完成）：解卡回正常渲染
+      if (r.state === 'downloading' || r.state === 'ready' || r.state === 'installing') return;
+      // 后端已不在升级态（failed 自愈 / available / idle，或 localStorage 残留假锁）：解卡回正常渲染
       UPD.installing = false;
       updLS('pf_upd_state', null);
       clearInterval(UPD.timer);
@@ -840,6 +849,8 @@ function updPoll() {
 var updLv = document.getElementById('ver');
 if (updLv) updLv.onclick = manualCheck;
 setTimeout(updPoll, 3000);
+setTimeout(updPoll, 9000);    // 懒检查是异步线程，补拍两次快轮询让横幅早出（不等 60s）
+setTimeout(updPoll, 20000);
 setInterval(updPoll, 60000);
 if (updLS('pf_upd_state') === 'installing') {
   UPD.installing = true;
