@@ -306,7 +306,16 @@ The web UI is self-contained: no CDN, no external fonts, no analytics, no third-
 
 ## Changelog
 
-**1.0.0.0 (Latest)**
+**1.1.0.0 (Latest)**
+
+- Management console revamp: four tabs (Status / Ports / Users / Firewall), traffic curves, monthly calendar.
+- Hourly traffic stats for single-day queries.
+- Full access & audit logging.
+- Global visitor firewall with blacklist / whitelist modes.
+- Bilingual UI: English / Simplified Chinese.
+- Single live session per account (new login takes over).
+
+**1.0.0.0**
 
 - Initial release.
 
