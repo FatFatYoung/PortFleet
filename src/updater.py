@@ -72,7 +72,10 @@ def _get(url):
         return json.loads(r.read().decode())
 
 
-# ---------- 升级状态（跳过版本 + 进度/结果，跨进程） ----------
+# ---------- 自更新状态机（照 既定设计：idle|available|downloading|ready|installing|failed） ----------
+# update_state.json = {skipped:[...], result, to, error, upd:{state,latest,notes,assetName,assetSize,
+#                     assetUrl,mirrorUrl,digest,dlPath,dlBytes,error,checkedAt}}（跨进程、跨重启）
+
 
 def load_state():
     try:
@@ -90,66 +93,109 @@ def _save_state(st):
     os.replace(tmp, STATE_PATH)
 
 
-def _set(stage, pct=0, msg='', last=False):
+def _upd():
+    return load_state().get('upd') or {}
+
+
+def _upd_set(**kw):
     st = load_state()
-    st['progress'] = {'stage': stage, 'pct': int(pct or 0), 'msg': str(msg or ''), 'ts': time.time()}
-    if last:
-        st['last'] = dict(st['progress'])
+    u = st.get('upd') or {}
+    u.update(kw)
+    st['upd'] = u
     _save_state(st)
 
 
-def progress():
-    """跨进程进度：applier（独立进程）写的进度/结果，管理页轮询的就是它"""
+def _meta(**kw):
+    """既定 meta 同款：result/to/error（升级结果落档，failed 横幅读的就是它）"""
     st = load_state()
-    return st.get('progress') or {'stage': 'idle', 'pct': 0, 'msg': '', 'ts': 0}
+    st.update(kw)
+    _save_state(st)
+
+
+def snapshot():
+    """既定 updSnapshot 同款字段（前端更新模块只认这套）"""
+    st = load_state()
+    u = st.get('upd') or {}
+    return {
+        'state': u.get('state', 'idle'),
+        'latest': u.get('latest', ''),
+        'notes': u.get('notes', ''),
+        'assetName': u.get('assetName', ''),
+        'assetSize': u.get('assetSize', 0),
+        'dlBytes': u.get('dlBytes', 0),
+        'current': VERSION,
+        'skipped': [str(x) for x in (st.get('skipped') or [])],
+        'lastResult': st.get('result', ''),
+        'lastTo': st.get('to', ''),
+        'lastError': st.get('error', ''),
+    }
 
 
 def skip_version(ver):
-    """跳过此版本（既定对话框第三键，持久化）"""
+    """跳过此版本（既定语义：skipped 列表持久化，available 立落 idle）"""
+    ver = str(ver or '').strip()
+    if ver.lower().startswith('v'):
+        ver = ver[1:]
     st = load_state()
-    st['skip'] = str(ver or '')
+    skipped = [str(x) for x in (st.get('skipped') or [])]
+    if ver and ver not in skipped:
+        skipped.append(ver)
+    st['skipped'] = skipped
     _save_state(st)
     CHECK_CACHE['result'] = None
+    if _upd().get('state') == 'available':
+        _upd_set(state='idle')
 
 
 def _busy():
-    """升级进行中判定：download/apply 且 30 分钟内有心跳（陈旧状态不锁死入口）"""
-    p = progress()
-    return p.get('stage') in ('download', 'apply') and (time.time() - p.get('ts', 0) < 1800)
+    """升级进行中判定：downloading/installing（陈旧心跳 30 分钟防锁死）"""
+    u = _upd()
+    return u.get('state') in ('downloading', 'installing') and (time.time() - u.get('checkedAt', 0) < 1800)
 
 
-def check_update(force=False):
-    """返回 {has_update, version, body, asset_name, asset_url, digest, skipped}；force=True 绕过本地缓存（手动检查用）"""
+def check_update(manual=False, force=False):
+    """既定 checkForUpdate 同款：写状态机（available/idle）+ 返回资产信息；失败静默降级（手动才透错误）"""
     now = time.time()
+    u = _upd()
+    if u.get('state') in ('downloading', 'ready', 'installing'):
+        return {'has_update': False, 'version': u.get('latest', ''), 'body': u.get('notes', ''),
+                'asset_name': u.get('assetName', ''), 'asset_url': u.get('assetUrl', ''),
+                'mirror_url': u.get('mirrorUrl', ''), 'digest': u.get('digest', '')}
     if not force and CHECK_CACHE['result'] and now - CHECK_CACHE['ts'] < CHECK_INTERVAL:
         return CHECK_CACHE['result']
     repo = load_config().get('update_repo') or DEFAULT_REPO
-    if not repo:
-        res = {'has_update': False, 'error': T('未配置 update_repo', 'update_repo is not configured')}
-    else:
-        try:
-            rel = _get('https://api.github.com/repos/%s/releases/latest' % repo)
-            remote = rel.get('tag_name', 'v0.0.0.0')
-            assets = rel.get('assets') or []
-            asset = None
-            for a in assets:
-                if a.get('name', '').lower().endswith('.zip') or 'setup' in a.get('name', '').lower():
-                    asset = a
-                    break
-            if not asset and assets:
-                asset = assets[0]
-            digest = (asset or {}).get('digest', '') or ''
-            res = {
-                'has_update': ver_tuple(remote) > ver_tuple(VERSION),
-                'version': remote, 'body': rel.get('body', ''),
-                'asset_name': (asset or {}).get('name', ''),
-                'asset_url': (asset or {}).get('browser_download_url', ''),
-                'mirror_url': (MIRROR_BASE + asset['name']) if asset and asset.get('name') else '',
-                'digest': digest.replace('sha256:', ''),
-                'skipped': load_state().get('skip') == remote,
-            }
-        except Exception as e:
-            res = {'has_update': False, 'error': T('检查更新失败: %s', 'Update check failed: %s') % e}
+    try:
+        rel = _get('https://api.github.com/repos/%s/releases/latest' % repo)
+        remote = str(rel.get('tag_name') or 'v0.0.0.0').strip().lstrip('v')
+        assets = rel.get('assets') or []
+        asset = None
+        for a in assets:
+            if a.get('name', '').lower().endswith('.zip') or 'setup' in a.get('name', '').lower():
+                asset = a
+                break
+        if not asset and assets:
+            asset = assets[0]
+        digest = ((asset or {}).get('digest') or '').replace('sha256:', '')
+        skipped = snapshot()['skipped']
+        avail = ver_tuple(remote) > ver_tuple(VERSION) and remote not in skipped and bool(asset)
+        res = {'has_update': avail, 'version': remote, 'body': rel.get('body', ''),
+               'asset_name': (asset or {}).get('name', ''),
+               'asset_url': (asset or {}).get('browser_download_url', ''),
+               'mirror_url': (MIRROR_BASE + asset['name']) if asset and asset.get('name') else '',
+               'digest': digest}
+        if avail:
+            _upd_set(state='available', latest=remote, notes=rel.get('body', ''),
+                     assetName=res['asset_name'], assetSize=int((asset or {}).get('size') or 0),
+                     assetUrl=res['asset_url'], mirrorUrl=res['mirror_url'],
+                     digest=digest, error='', checkedAt=now)
+        else:
+            _upd_set(state='idle', checkedAt=now)
+    except Exception as e:
+        res = {'has_update': False, 'version': '', 'body': '', 'asset_name': '',
+               'asset_url': '', 'mirror_url': '', 'digest': '',
+               'error': T('检查更新失败，请稍后重试', 'Update check failed, please try again later') if manual else ''}
+        if _upd().get('state') != 'available':
+            _upd_set(state='idle', checkedAt=now)
     CHECK_CACHE['ts'] = now
     CHECK_CACHE['result'] = res
     return res
@@ -397,7 +443,6 @@ def apply_update(pkg, target, app_dir=None, manage_services=True, health_fn=None
     app_dir = app_dir or APP_DIR
     if not pkg or not os.path.exists(pkg):
         return False, T('更新包缺失', 'Update package missing')
-    _set('apply', 5, T('正在备份…', 'Backing up...'))
     # 磁盘空间预检（既定）：不够就别开始，别把客户机搞成半残
     need = _tree_size(app_dir) + HEADROOM
     try:
@@ -406,27 +451,26 @@ def apply_update(pkg, target, app_dir=None, manage_services=True, health_fn=None
         free = need
     if free < need:
         msg = T('磁盘空间不足（需 %dMB 余量），已放弃升级', 'Not enough disk space (%d MB required). Update aborted.') % (need // (1024 * 1024))
-        _set('error', 0, msg, last=True)
+        _meta(result='failed', to=target or '', error=msg)
+        _upd_set(state='failed', error=msg)
         return False, msg
     prev = os.path.join(WORK_DIR, 'prev')
     shutil.rmtree(prev, ignore_errors=True)
     _backup(app_dir, prev)
     if manage_services:
-        _set('apply', 30, T('正在停止服务…', 'Stopping service...'))
         _stop_all(app_dir)
     try:
-        _set('apply', 50, T('正在安装更新…', 'Installing update...'))
         _extract_tree(pkg, app_dir)
     except Exception as e:
         _restore(prev, app_dir)
         if manage_services:
             _start_all(app_dir)
         msg = T('安装失败: %s，已回滚', 'Install failed: %s. Rolled back.') % e
-        _set('error', 0, msg, last=True)
+        _meta(result='failed', to=target or '', error=msg)
+        _upd_set(state='failed', error=msg)
         return False, msg
     if manage_services:
         _start_all(app_dir)
-    _set('apply', 80, T('正在检查新版本…', 'Verifying new version...'))
     ok, why = (health_fn() if health_fn else _health(app_dir, target))
     if not ok:
         if manage_services:
@@ -435,10 +479,12 @@ def apply_update(pkg, target, app_dir=None, manage_services=True, health_fn=None
         if manage_services:
             _start_all(app_dir)
         msg = T('健康检查失败（%s），已回滚', 'Health check failed (%s). Rolled back.') % why
-        _set('error', 0, msg, last=True)
+        _meta(result='failed', to=target or '', error=msg)
+        _upd_set(state='failed', error=msg)
         return False, msg
     msg = T('升级到 %s 完成', 'Update to %s complete') % (target or '?')
-    _set('done', 100, msg, last=True)
+    _meta(result='ok', to=target or '', error='')
+    _upd_set(state='idle', error='')
     return True, msg
 
 
@@ -461,24 +507,13 @@ def _spawn_applier(tree, target):
     return True, T('升级已开始，完成后自动生效', 'Update started; it will take effect automatically.')
 
 
-def _default_applier(pkg, target):
-    tree = _resolve_tree_pkg(pkg)   # exe 安装器先抠 payload，验不过在这里就报干净错
-    if FROZEN:
-        return _spawn_applier(tree, target)
-    return apply_update(tree, target)
-
-
-def start_update():
-    """管理页"立即更新"入口：后台线程跑完整升级，进度走 progress() 轮询"""
+def update_download():
+    """既定 updateDownload 同款：available→downloading→ready（四重验包：非空+digest+包形可解析+树包备好）"""
+    u = _upd()
+    if u.get('state') == 'ready' and u.get('dlPath') and os.path.exists(u.get('dlPath') or ''):
+        return True, T('下载完成，正在校验', 'Download complete, verifying')
     if _busy():
         return False, T('升级已在进行中', 'An update is already in progress')
-    threading.Thread(target=do_update, daemon=True).start()
-    return True, T('升级已开始，完成后自动生效', 'Update started; it will take effect automatically.')
-
-
-def do_update(applier=None):
-    """四重验包 + 副本换手续 + 健康检查 + 失败回滚。返回 (ok, msg)。
-    applier 可注入（单测用）；默认=_default_applier。"""
     info = check_update()
     if not info.get('has_update'):
         return False, T('没有可用更新', 'No update available')
@@ -486,21 +521,22 @@ def do_update(applier=None):
         return False, T('更新包缺失', 'Update package missing')
     if not _is_admin():
         return False, T('升级需要管理员权限', 'Administrator rights required to update')
-    if _busy():
-        return False, T('升级已在进行中', 'An update is already in progress')
     work = WORK_DIR
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work, exist_ok=True)
     pkg = os.path.join(work, info['asset_name'] or 'update.zip')
-    _set('download', 0, T('正在下载更新…', 'Downloading update...'))
+    _upd_set(state='downloading', latest=str(info.get('version') or '').lstrip('v'),
+             notes=info.get('body', ''), assetName=info.get('asset_name', ''),
+             assetUrl=info.get('asset_url', ''), mirrorUrl=info.get('mirror_url', ''),
+             digest=info.get('digest', ''), dlBytes=0, error='')
     try:
         # 双源下载：官网镜像优先、Releases 兜底；每源都过"大小>0 + digest 验真"，验不过换源再试，全不过拒装
-        srcs = [u for u in (info.get('mirror_url'), info.get('asset_url')) if u]
+        srcs = [x for x in (info.get('mirror_url'), info.get('asset_url')) if x]
         err = None
         downloaded = False
-        for u in srcs:
+        for src in srcs:
             try:
-                req = urllib.request.Request(u, headers={'User-Agent': 'PortFleet'})
+                req = urllib.request.Request(src, headers={'User-Agent': 'PortFleet'})
                 with _urlopen(req, timeout=1800) as r, open(pkg, 'wb') as f:
                     try:
                         total = int((getattr(r, 'headers', None) or {}).get('Content-Length') or 0)
@@ -513,9 +549,7 @@ def do_update(applier=None):
                             break
                         f.write(chunk)
                         done += len(chunk)
-                        if total > 0:
-                            _set('download', min(99, done * 100 // total),
-                                 T('正在下载更新…', 'Downloading update...'))
+                        _upd_set(dlBytes=done, assetSize=total)
             except Exception as e:
                 err = e
                 continue
@@ -531,23 +565,40 @@ def do_update(applier=None):
             msg = (T('校验失败（哈希不符），已放弃升级', 'Verification failed (hash mismatch). Update aborted.')
                    if err is not None and 'hash mismatch' in str(err)
                    else T('下载失败: %s', 'Download failed: %s') % (err or ''))
-            _set('error', 0, msg, last=True)
-            return False, msg
+            raise RuntimeError(msg)
+        tree = _resolve_tree_pkg(pkg)   # 第四重验包：zip 可读 / 安装器可抠 payload（顺手备好树包）
     except Exception as e:
-        msg = T('升级失败: %s', 'Update failed: %s') % e
-        _set('error', 0, msg, last=True)
-        return False, msg
-    fn = applier or _default_applier
-    _set('apply', 0, T('正在安装更新…', 'Installing update...'))
+        _upd_set(state='failed', error=str(e))
+        return False, str(e)
+    _upd_set(state='ready', dlPath=tree, dlBytes=os.path.getsize(tree))
+    return True, T('下载完成，正在校验', 'Download complete, verifying')
+
+
+def update_install(applier=None, pkg=None):
+    """既定 updateInstall 同款：ready→installing，换手续交给副本执行人（detached，副本不被停服清场收走）"""
+    u = _upd()
+    pkg = pkg or u.get('dlPath') or ''
+    target = u.get('latest', '')
+    if not pkg or not os.path.exists(pkg):
+        return False, T('更新包缺失', 'Update package missing')
+    if not _is_admin():
+        return False, T('升级需要管理员权限', 'Administrator rights required to update')
+    fn = applier or (_spawn_applier if FROZEN else apply_update)
+    _upd_set(state='installing')
+    _meta(result='installing', to=target, error='')
     try:
-        ok, msg = fn(pkg, info.get('version') or '')
+        ok, msg = fn(pkg, target)
     except Exception as e:
-        ok, msg = False, T('升级失败: %s', 'Update failed: %s') % e
-    if ok:
-        _set('done', 100, msg, last=True)
-    else:
-        _set('error', 0, msg, last=True)
+        ok, msg = False, str(e)
     return ok, msg
+
+
+def do_update(applier=None):
+    """CLI/兼容入口：下载+安装一次跑（管理页走 update-download/update-install 两步）"""
+    ok, msg = update_download()
+    if not ok:
+        return ok, msg
+    return update_install(applier=applier)
 
 
 if __name__ == '__main__':

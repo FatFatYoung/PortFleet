@@ -1000,48 +1000,45 @@ def ui_lang_api():
     return jsonify(ok=True, lang=cfg.get('ui_lang', 'en'))
 
 
-@app.route('/api/admin/update-check', methods=['POST'])
+@app.route('/api/admin/update-check', methods=['GET'])
 def admin_update_check():
+    """既定 updateCheckOp 同款：返回状态机 snapshot（前端更新模块只认这套）"""
     if not require_admin():
         return jsonify(ok=False, error='unauthorized'), 401
     sys.path.insert(0, BASE_DIR)
     import updater
-    data = request.get_json(force=True, silent=True) or {}
-    return jsonify(ok=True, **updater.check_update(force=bool(data.get('force'))))
+    u = updater._upd()
+    if not u.get('checkedAt') and u.get('state', 'idle') == 'idle':
+        threading.Thread(target=updater.check_update, daemon=True).start()
+    return jsonify(ok=True, **updater.snapshot())
 
 
-@app.route('/api/admin/update-run', methods=['POST'])
-def admin_update_run():
+@app.route('/api/admin/update-download', methods=['POST'])
+def admin_update_download():
+    """既定 updateDownloadOp 同款：下载+四重验包（同步等完成，进度走 update-check 轮询）"""
     if not require_admin():
         return jsonify(ok=False, error='unauthorized'), 401
     sys.path.insert(0, BASE_DIR)
     import updater
-    ok, msg = updater.start_update()   # 后台线程跑完整升级，进度走 update-progress 轮询
+    ok, msg = updater.update_download()
+    admin_audit('update_download', ok=bool(ok), detail=str(msg)[:200])
+    if ok:
+        return jsonify(ok=True, **updater.snapshot())
+    return jsonify(ok=False, error=msg), 400
+
+
+@app.route('/api/admin/update-install', methods=['POST'])
+def admin_update_install():
+    """既定 updateInstallOp 同款：ready→installing，换手续交副本执行人"""
+    if not require_admin():
+        return jsonify(ok=False, error='unauthorized'), 401
+    sys.path.insert(0, BASE_DIR)
+    import updater
+    ok, msg = updater.update_install()
     admin_audit('update_install', ok=bool(ok), detail=str(msg)[:200])
     if ok:
-        def _watch_update():
-            # 完成补记审计；换手续重启窗口期 admin 会断，能记就记（不假装一定记上）
-            for _ in range(1800):
-                time.sleep(1)
-                try:
-                    p = updater.progress()
-                except Exception:
-                    return
-                if p.get('stage') in ('done', 'error'):
-                    admin_audit('update_install', ok=(p.get('stage') == 'done'),
-                                detail=str(p.get('msg', ''))[:200])
-                    return
-        threading.Thread(target=_watch_update, daemon=True).start()
-    return jsonify(ok=ok, msg=msg)
-
-
-@app.route('/api/admin/update-progress', methods=['GET'])
-def admin_update_progress():
-    if not require_admin():
-        return jsonify(ok=False, error='unauthorized'), 401
-    sys.path.insert(0, BASE_DIR)
-    import updater
-    return jsonify(ok=True, **updater.progress())
+        return jsonify(ok=True, **updater.snapshot())
+    return jsonify(ok=False, error=msg), 400
 
 
 @app.route('/api/admin/update-skip', methods=['POST'])

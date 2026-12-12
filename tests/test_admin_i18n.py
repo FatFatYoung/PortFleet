@@ -39,15 +39,23 @@ class TestI18N(unittest.TestCase):
         self.assertFalse(missing_zh, 'keys used in HTML missing in zh: %s' % sorted(missing_zh))
 
     def test_update_keys_present(self):
-        need = {'upd_found', 'upd_now', 'upd_later', 'upd_skip', 'upd_skipped', 'upd_notes',
-                'upd_dl', 'upd_apply', 'upd_done', 'upd_banner', 'upd_view', 'upd_starting',
-                'upd_running', 'checking', 'check_failed', 'up_to_date', 'tip_check'}
+        need = {'upd_found', 'upd_view', 'upd_skip', 'upd_later', 'upd_go', 'upd_title',
+                'upd_note_auto', 'upd_downloading', 'upd_dl_done', 'upd_installing',
+                'upd_done', 'upd_failed', 'checking', 'check_failed', 'up_to_date', 'tip_check'}
         self.assertFalse(need - EN_KEYS, 'update keys missing in en: %s' % sorted(need - EN_KEYS))
         self.assertFalse(need - ZH_KEYS, 'update keys missing in zh: %s' % sorted(need - ZH_KEYS))
 
-    def test_banner_placeholder_parity(self):
-        self.assertIn("'upd_banner': 'New version %s available (current %s)'", HTML)
-        self.assertIn("'upd_banner': '发现新版本 %s（当前 %s）'", HTML)
+    def test_family_update_module_parity(self):
+        """既定更新模块文案逐字对齐既定文案（占位符 {v}/{c}/{p}/{e} 同款 + 两步 API）"""
+        self.assertIn("'upd_found': 'New version {v} available (current {c})'", HTML)
+        self.assertIn("'upd_found': '发现新版本 {v}（当前 {c}）'", HTML)
+        self.assertIn("'upd_note_auto': '更新将自动下载并安装，安装期间服务会短暂重启'", HTML)
+        self.assertIn("'upd_go': '下载并安装'", HTML)
+        self.assertIn("'upd_title': '更新说明'", HTML)
+        self.assertIn("'upd_failed': '升级失败，已回滚：{e}'", HTML)
+        self.assertIn("updLS('pf_upd_state')", HTML)
+        self.assertIn("api('/api/admin/update-download', {})", HTML)
+        self.assertIn("api('/api/admin/update-install', {})", HTML)
 
 
 if __name__ == '__main__':

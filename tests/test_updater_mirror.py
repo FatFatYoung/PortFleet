@@ -22,6 +22,7 @@ ORIG_GET = updater._get
 ORIG_LOAD = updater.load_config
 ORIG_URLOPEN = updater._urlopen
 ORIG_ADMIN = updater._is_admin
+ORIG_RESOLVE = updater._resolve_tree_pkg
 
 GOOD = b'good-package-bytes'
 GOOD_SHA = hashlib.sha256(GOOD).hexdigest()
@@ -43,6 +44,20 @@ def fake_info(**kw):
 class TestMirrorUrl(unittest.TestCase):
     def setUp(self):
         updater.check_update = ORIG_CHECK
+        self._tmp = tempfile.mkdtemp(prefix='pf_upd_url_')
+        self._orig_state = updater.STATE_PATH
+        self._orig_work = updater.WORK_DIR
+        updater.STATE_PATH = os.path.join(self._tmp, 'update_state.json')
+        updater.WORK_DIR = os.path.join(self._tmp, 'work')
+
+    def tearDown(self):
+        updater.check_update = ORIG_CHECK
+        updater._get = ORIG_GET
+        updater.load_config = ORIG_LOAD
+        updater.CHECK_CACHE['result'] = None
+        updater.STATE_PATH = self._orig_state
+        updater.WORK_DIR = self._orig_work
+        shutil.rmtree(self._tmp, ignore_errors=True)
 
     def _check(self, asset):
         updater.CHECK_CACHE['result'] = None
@@ -76,6 +91,7 @@ class TestDualSourceDownload(unittest.TestCase):
         updater.check_update = ORIG_CHECK
         updater._urlopen = ORIG_URLOPEN
         updater._is_admin = ORIG_ADMIN
+        updater._resolve_tree_pkg = ORIG_RESOLVE
         updater.STATE_PATH = self._orig_state
         updater.WORK_DIR = self._orig_work
         shutil.rmtree(self._tmp, ignore_errors=True)
@@ -90,6 +106,7 @@ class TestDualSourceDownload(unittest.TestCase):
             return _FakeResp(data)
         updater._urlopen = fake_urlopen
         updater.check_update = lambda: fake_info()
+        updater._resolve_tree_pkg = lambda pkg: pkg   # 假包过不了真抠包，本组只测下载验包
         ok, msg = updater.do_update(applier=lambda pkg, ver: (True, 'installed'))
         return ok, msg
 

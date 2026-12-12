@@ -106,28 +106,8 @@
   </div>
 </div>
 
-<div class="login-mask" id="upd-mask" style="display:none">
-  <div class="login-box">
-    <h2 data-i18n="upd_found">发现新版本</h2>
-    <div style="text-align:center;font-size:16px;color:#e2e8f0;margin:4px 0 8px"><b id="upd-ver">-</b></div>
-    <div id="upd-notes-wrap" style="display:none;max-height:110px;overflow:auto;background:#0b1424;border:1px solid #22314a;border-radius:8px;padding:10px;margin:0 0 14px;font-size:12px;color:#94a3b8;white-space:pre-wrap"><div id="upd-notes"></div></div>
-    <div id="upd-prog-wrap" style="display:none;margin:0 0 14px">
-      <div style="height:10px;background:#22314a;border-radius:999px;overflow:hidden"><div id="upd-prog" style="height:100%;width:0%;background:#3b82f6;transition:width .4s"></div></div>
-      <div class="muted" id="upd-prog-msg" style="margin-top:6px;font-size:12px"></div>
-    </div>
-    <div class="row" style="margin-top:0">
-      <button style="flex:1" onclick="doUpdate()" data-i18n="upd_now">立即更新</button>
-      <button class="red" style="flex:1;background:#475569" onclick="$('upd-mask').style.display='none'" data-i18n="upd_later">稍后</button>
-      <button class="red" style="flex:1;background:#475569" onclick="skipVersion()" data-i18n="upd_skip">跳过此版本</button>
-    </div>
-  </div>
-</div>
+<!-- 更新横幅/对话框由自更新模块动态创建（照 既定设计） -->
 
-<div id="upd-banner" style="display:none;background:#1d4ed8;color:#fff;text-align:center;padding:8px 12px;font-size:13px">
-  <span id="upd-banner-txt"></span>
-  <button style="margin-left:12px;padding:3px 12px;font-size:12px" onclick="openUpd()" data-i18n="upd_view">查看更新</button>
-  <button style="margin-left:6px;padding:3px 12px;font-size:12px;background:#475569" onclick="skipVersion()" data-i18n="upd_skip">跳过此版本</button>
-</div>
 
 <div class="top">
   <h1>PortFleet <span class="ver" id="ver" onclick="manualCheck()" data-i18n-tip="tip_check">v{{VERSION}}</span><span id="ver-dot" style="display:none;width:8px;height:8px;border-radius:50%;background:#f59e0b;vertical-align:middle;margin-left:6px"></span></h1>
@@ -394,13 +374,16 @@ const I18N = {
     'toast_add_fail': 'Failed to add', 'toast_del_fail': 'Failed to delete',
     'toast_modify_fail': 'Failed to update', 'toast_save_fail': 'Failed to save',
     'toast_login_fail': 'Sign-in failed', 'toast_moved': 'Admin port moved, redirecting...',
-    'checking': 'Checking for updates...', 'check_failed': 'Update check failed',
-    'up_to_date': 'You are up to date',
+    'checking': 'Checking for updates...', 'check_failed': 'Update check failed, please try again later',
+    'up_to_date': 'You are on the latest version',
     'upd_found': 'New version available', 'upd_now': 'Update now', 'upd_later': 'Later',
-    'upd_running': 'Updating...', 'upd_skip': 'Skip this version', 'upd_skipped': 'This version skipped',
-    'upd_notes': 'Release notes', 'upd_dl': 'Downloading update...', 'upd_apply': 'Installing update...',
-    'upd_done': 'Update complete, refreshing...', 'upd_banner': 'New version %s available (current %s)',
-    'upd_view': 'View update', 'upd_starting': 'Starting update...',
+    'upd_found': 'New version {v} available (current {c})', 'upd_view': 'View update',
+    'upd_skip': 'Skip this version', 'upd_later': 'Later', 'upd_go': 'Download & install',
+    'upd_title': 'Release notes',
+    'upd_note_auto': 'The update downloads and installs automatically; the service restarts briefly during installation.',
+    'upd_downloading': 'Downloading {p}%', 'upd_dl_done': 'Download complete, verifying',
+    'upd_installing': 'Installing; the service will restart shortly', 'upd_done': 'Update complete',
+    'upd_failed': 'Update failed and rolled back: {e}',
     'prompt_reset': 'Set a new password for %s:',
     'tip_check': 'Click to check for updates',
     'rotate_now': 'Rotate now'
@@ -449,13 +432,15 @@ const I18N = {
     'toast_add_fail': '添加失败', 'toast_del_fail': '删除失败',
     'toast_modify_fail': '修改失败', 'toast_save_fail': '保存失败',
     'toast_login_fail': '登录失败', 'toast_moved': '管理端口已迁移，正在跳转…',
-    'checking': '正在检查更新…', 'check_failed': '检查更新失败',
-    'up_to_date': '已是最新版本',
+    'checking': '正在检查更新…', 'check_failed': '检查更新失败，请稍后重试',
+    'up_to_date': '当前已是最新版本',
     'upd_found': '发现新版本', 'upd_now': '立即更新', 'upd_later': '稍后',
-    'upd_running': '正在更新…', 'upd_skip': '跳过此版本', 'upd_skipped': '已跳过此版本',
-    'upd_notes': '更新说明', 'upd_dl': '正在下载更新…', 'upd_apply': '正在安装更新…',
-    'upd_done': '升级完成，正在刷新…', 'upd_banner': '发现新版本 %s（当前 %s）',
-    'upd_view': '查看更新', 'upd_starting': '正在开始升级…',
+    'upd_found': '发现新版本 {v}（当前 {c}）', 'upd_view': '查看更新',
+    'upd_skip': '跳过此版本', 'upd_later': '稍后', 'upd_go': '下载并安装',
+    'upd_title': '更新说明', 'upd_note_auto': '更新将自动下载并安装，安装期间服务会短暂重启',
+    'upd_downloading': '正在下载 {p}%', 'upd_dl_done': '下载完成，正在校验',
+    'upd_installing': '正在安装，服务即将重启', 'upd_done': '升级完成',
+    'upd_failed': '升级失败，已回滚：{e}',
     'prompt_reset': '为 %s 设置新密码：',
     'tip_check': '点击检查更新',
     'rotate_now': '立即轮换'
@@ -463,7 +448,11 @@ const I18N = {
 };
 
 let LANG = window.__LANG__ === 'zh' ? 'zh' : 'en';
-function t(k) { return I18N[LANG][k] !== undefined ? I18N[LANG][k] : k; }
+function t(k, vars) {
+  var s = I18N[LANG][k] !== undefined ? I18N[LANG][k] : k;
+  if (vars) for (var x in vars) s = s.split('{' + x + '}').join(vars[x]);
+  return s;
+}
 
 function applyLang(lang) {
   LANG = lang === 'zh' ? 'zh' : 'en';
@@ -678,95 +667,178 @@ async function adminLogout() {
   location.reload();
 }
 
-function showUpd(r) {
-  window._upd = r;
-  $('upd-ver').textContent = r.version || '-';
-  const txt = (r.body || '').trim();
-  $('upd-notes-wrap').style.display = txt ? 'block' : 'none';
-  $('upd-notes').textContent = txt;
-  $('upd-prog-wrap').style.display = 'none';
-  $('upd-mask').style.display = 'flex';
-  $('toast').style.display = 'none';
+/* ===== 自更新模块（照 既定设计 1:1）：横幅 + 更新对话框 + 进度；绝不自动安装 ===== */
+var UPD = { snap: null, banner: null, dlg: null, timer: 0, installing: false, preVer: '' };
+function updLS(k, v) {   // localStorage 护套：无浏览器骨架/隐私模式不炸
+  try {
+    if (v === undefined) return localStorage.getItem(k);
+    if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v);
+  } catch (e) {}
+  return null;
 }
-
-async function manualCheck() {
-  toast(t('checking'));
-  let r;
-  try { r = await api('/api/admin/update-check', {force: true}); }
-  catch (e) { toast(t('check_failed'), true); return; }
-  if (!r.ok) { toast(r.error || t('check_failed'), true); return; }
-  if (r.error) { toast(r.error, true); return; }
-  if (r.has_update && !r.skipped) {
-    showUpd(r);
+function updEls() {
+  if (UPD.banner) return;
+  var b = document.createElement('div');
+  b.id = 'upd-banner';
+  b.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:3000;' +
+    'background:#1f6feb;color:#fff;padding:8px 14px;border-radius:8px;display:none;' +
+    'box-shadow:0 4px 16px rgba(0,0,0,.35);font-size:13px;align-items:center;gap:10px;max-width:84vw';
+  document.body.appendChild(b);
+  UPD.banner = b;
+  var d = document.createElement('div');
+  d.id = 'upd-dlg';
+  d.style.cssText = 'position:fixed;inset:0;z-index:3100;background:rgba(0,0,0,.45);display:none;' +
+    'align-items:center;justify-content:center';
+  d.innerHTML = '<div style="background:#131c2e;color:#e2e8f0;border-radius:10px;padding:18px 20px;width:430px;max-width:88vw;box-shadow:0 8px 30px rgba(0,0,0,.3)">' +
+    '<div id="upd-title" style="font-size:15px;font-weight:600;margin-bottom:8px"></div>' +
+    '<div id="upd-notes" style="font-size:12px;max-height:180px;overflow:auto;white-space:pre-wrap;background:#0b1424;padding:8px;border-radius:6px;margin-bottom:8px"></div>' +
+    '<div id="upd-info" style="font-size:12px;color:#94a3b8;margin-bottom:10px;min-height:16px"></div>' +
+    '<div id="upd-barwrap" style="display:none;height:8px;background:#22314a;border-radius:4px;overflow:hidden;margin-bottom:12px"><div id="upd-bar" style="height:100%;width:0;background:#1f6feb;transition:width .3s"></div></div>' +
+    '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">' +
+    '<button id="upd-skip"></button>' +
+    '<button id="upd-later"></button>' +
+    '<button id="upd-go" style="background:#1f6feb;color:#fff"></button>' +
+    '</div></div>';
+  document.body.appendChild(d);
+  UPD.dlg = d;
+  d.querySelector('#upd-skip').onclick = function () { UPD.dlg.style.display = 'none'; updSkip(); };
+  d.querySelector('#upd-later').onclick = function () { UPD.dlg.style.display = 'none'; };
+  d.querySelector('#upd-go').onclick = function () { updGo(); };
+}
+function updOpenDlg() {
+  updEls();
+  var s = UPD.snap; if (!s) return;
+  var d = UPD.dlg;
+  d.querySelector('#upd-title').textContent = t('upd_title') + ' v' + s.latest + '（v' + s.current + '）';
+  d.querySelector('#upd-notes').textContent = s.notes || '';
+  d.querySelector('#upd-info').textContent = t('upd_note_auto');
+  d.querySelector('#upd-barwrap').style.display = 'none';
+  d.querySelector('#upd-bar').style.width = '0';
+  d.querySelector('#upd-skip').textContent = t('upd_skip');
+  d.querySelector('#upd-later').textContent = t('upd_later');
+  d.querySelector('#upd-go').textContent = t('upd_go');
+  d.querySelector('#upd-go').disabled = false;
+  d.style.display = 'flex';
+}
+function updSkip() {
+  if (!UPD.snap) return;
+  api('/api/admin/update-skip', {version: UPD.snap.latest})['catch'](function () {});
+  if (UPD.banner) UPD.banner.style.display = 'none';
+}
+function updUpgraded() {
+  clearInterval(UPD.timer);
+  updLS('pf_upd_state', null);
+  if (UPD.dlg) UPD.dlg.style.display = 'none';
+  if (UPD.banner) UPD.banner.style.display = 'none';
+  toast(t('upd_done'));
+  setTimeout(function () { location.reload(); }, 2500);
+}
+function updGo() {
+  var s = UPD.snap; if (!s || UPD.installing) return;
+  updEls();
+  var info = UPD.dlg.querySelector('#upd-info');
+  var barwrap = UPD.dlg.querySelector('#upd-barwrap');
+  var bar = UPD.dlg.querySelector('#upd-bar');
+  UPD.dlg.querySelector('#upd-go').disabled = true;
+  barwrap.style.display = 'block';
+  info.textContent = t('upd_downloading', {p: 0});
+  UPD.preVer = s.current;
+  clearInterval(UPD.timer);
+  UPD.timer = setInterval(function () {
+    updGet().then(function (r) {
+      if (!r || r === 'err') return;
+      if (r.state === 'downloading' && r.assetSize) {
+        var p = Math.min(100, Math.round((r.dlBytes || 0) * 100 / r.assetSize));
+        bar.style.width = p + '%';
+        info.textContent = t('upd_downloading', {p: p});
+      }
+    });
+  }, 2000);
+  api('/api/admin/update-download', {}).then(function (r) {
+    if (!r || !r.ok) throw new Error((r && r.error) || 'download failed');
+    info.textContent = t('upd_dl_done');
+    UPD.installing = true;
+    updLS('pf_upd_state', 'installing');
+    return api('/api/admin/update-install', {});
+  }).then(function (r) {
+    if (r && r.ok === false) throw new Error(r.error || 'install failed');
+    info.textContent = t('upd_installing');
+  })['catch'](function (e) {
+    UPD.installing = false;
+    updLS('pf_upd_state', null);
+    UPD.dlg.querySelector('#upd-go').disabled = false;
+    barwrap.style.display = 'none';
+    info.textContent = t('upd_failed', {e: String((e && e.message) || e)});
+  });
+}
+function updGet() {
+  return fetch('/api/admin/update-check', {credentials: 'same-origin'}).then(function (r) {
+    if (r.status === 404) return null;
+    return r.json();
+  })['catch'](function () { return 'err'; });
+}
+function updRender() {
+  updEls();
+  var s = UPD.snap, b = UPD.banner;
+  if (!s) return;
+  var vd = document.getElementById('ver-dot');   // 既定 logo-ver-dot 用 .on 类，这里等价 display 切换
+  if (vd) vd.style.display = (s.state === 'available') ? 'inline-block' : 'none';
+  if (s.state === 'available') {
+    b.style.display = 'flex';
+    b.innerHTML = '<span>' + t('upd_found', {v: 'v' + s.latest, c: 'v' + s.current}) + '</span>' +
+      '<button id="upd-open" style="padding:2px 10px">' + t('upd_view') + '</button>' +
+      '<button id="upd-skip2" style="padding:2px 10px">' + t('upd_skip') + '</button>';
+    b.querySelector('#upd-open').onclick = function () { updOpenDlg(); };
+    b.querySelector('#upd-skip2').onclick = function () { updSkip(); };
+  } else if (s.state === 'installing' || UPD.installing) {
+    b.style.display = 'flex';
+    b.innerHTML = '<span>' + t('upd_installing') + '</span>';
+  } else if (s.lastResult === 'failed') {
+    b.style.display = 'flex';
+    b.innerHTML = '<span>' + t('upd_failed', {e: s.lastError || ''}) + '</span>' +
+      '<button id="upd-close" style="padding:2px 10px">✕</button>';
+    b.querySelector('#upd-close').onclick = function () {
+      b.style.display = 'none';
+      api('/api/admin/update-skip', {version: s.lastTo || ''})['catch'](function () {});
+    };
   } else {
-    window._latest = r.version || window._latest;
+    b.style.display = 'none';
+  }
+}
+/* —— 版本号小字点击 = 手动检查更新入口：有新版/更新进行中→更新模块；已最新→提示 —— */
+function manualCheck() {
+  if (UPD.snap && UPD.snap.state && UPD.snap.state !== 'idle') { updOpenDlg(); return; }
+  updGet().then(function (r) {
+    if (r === 'err' || r === null) { toast(t('check_failed'), true); return; }
+    UPD.snap = r;
+    updRender();
+    if (r.state && r.state !== 'idle') { updOpenDlg(); return; }
     toast(t('up_to_date'));
-  }
+  });
 }
-
-async function updPoll() {
-  let r;
-  try { r = await api('/api/admin/update-check', {}); } catch (e) { return; }
-  if (!r || !r.ok || r.error) return;
-  const dot = $('ver-dot');
-  if (r.has_update && !r.skipped) {
-    window._upd = r;
-    $('upd-banner-txt').textContent = t('upd_banner').replace('%s', r.version || '?').replace('%s', $('ver').textContent);
-    $('upd-banner').style.display = 'block';
-    if (dot) dot.style.display = 'inline-block';
-  } else {
-    $('upd-banner').style.display = 'none';
-    if (dot) dot.style.display = 'none';
-  }
-}
-
-function openUpd() {
-  if (window._upd) showUpd(window._upd);
-  else manualCheck();
-}
-
-async function skipVersion() {
-  const v = (window._upd && window._upd.version) || '';
-  if (!v) return;
-  const r = await api('/api/admin/update-skip', {version: v});
-  if (r.ok) { toast(t('upd_skipped')); $('upd-mask').style.display = 'none'; updPoll(); }
-  else toast(r.error || t('toast_save_fail'), true);
-}
-
-let updProgTimer = null;
-async function updProgPoll() {
-  let p;
-  try { p = await api('/api/admin/update-progress'); } catch (e) { return; }  // 重启窗口期静默重试
-  if (!p || !p.ok) return;
-  const st = p.stage || 'idle';
-  const pct = Math.max(2, Math.min(100, p.pct || 0));
-  $('upd-prog').style.width = pct + '%';
-  $('upd-prog-msg').textContent = st === 'download' ? (t('upd_dl') + ' ' + (p.pct || 0) + '%')
-    : st === 'apply' ? t('upd_apply') : (p.msg || t('upd_apply'));
-  if (st === 'done' || st === 'error') {
-    clearInterval(updProgTimer); updProgTimer = null;
-    if (st === 'done') {
-      $('upd-prog').style.width = '100%';
-      toast(t('upd_done'));
-      setTimeout(() => location.reload(), 3000);
-    } else {
-      toast(p.msg || t('toast_save_fail'), true);
-      $('upd-prog-wrap').style.display = 'none';
+function updPoll() {
+  updGet().then(function (r) {
+    if (r === 'err') return;
+    if (r === null) {
+      // 404 = 已经换到没有自更新接口的新版
+      if (UPD.installing || updLS('pf_upd_state') === 'installing') updUpgraded();
+      return;
     }
-  }
+    UPD.snap = r;
+    if (UPD.installing) {
+      if (r.current && UPD.preVer && r.current !== UPD.preVer) { updUpgraded(); return; }
+      return;
+    }
+    updRender();
+  });
 }
-
-async function doUpdate() {
-  $('upd-mask').style.display = 'none';
-  toast(t('upd_starting'));
-  let r;
-  try { r = await api('/api/admin/update-run', {}); } catch (e) { toast(t('toast_save_fail'), true); return; }
-  if (!r.ok) { toast(r.msg || t('toast_save_fail'), true); return; }
-  $('upd-prog-wrap').style.display = 'block';
-  $('upd-prog').style.width = '2%';
-  $('upd-prog-msg').textContent = t('upd_dl');
-  clearInterval(updProgTimer);
-  updProgTimer = setInterval(updProgPoll, 1000);
+var updLv = document.getElementById('ver');
+if (updLv) updLv.onclick = manualCheck;
+setTimeout(updPoll, 3000);
+setInterval(updPoll, 60000);
+if (updLS('pf_upd_state') === 'installing') {
+  UPD.installing = true;
+  setInterval(updPoll, 5000);
 }
 
 /* ===================== 状态/端口/用户 ===================== */
@@ -999,8 +1071,6 @@ function fwSetMode() {
 applyLang(LANG);
 loadAll();
 setInterval(loadAll, 60000);
-updPoll();
-setInterval(updPoll, 60000);
 
 let _pwCb = null;
 function askAdminPw(cb) {
