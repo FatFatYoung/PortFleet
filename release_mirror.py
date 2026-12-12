@@ -88,7 +88,7 @@ def write_latest_json(site_docs, ver, date, digest, size, tag=None):
         'arch': 'x64',
         'url': MIRROR_URL,
         'mirrors': ['https://github.com/FatFatYoung/PortFleet/releases/download/%s/%s'
-                    % (tag or 'v' + '.'.join(ver.split('.')[:3]), EXE_NAME)],
+                    % (tag or 'v' + ver, EXE_NAME)],
         'sha256': digest,
         'size': size,
     }]
