@@ -358,8 +358,17 @@ def _start_all(app_dir):
                 os.remove(stop)   # 陈旧 stop 文件清掉再拉起
         except Exception:
             pass
+        # 优先走计划任务拉起（脱父子链）：换手续副本退出后，Popen 拉起的服务会被"父亡子亡"收走
+        # （2026-12-13 真机实测：起后几分钟静默死、无日志）；任务拉起的服务无父链问题（实测稳定）
+        try:
+            r = subprocess.run(['schtasks', '/run', '/tn', 'PortFleet'],
+                               creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=60)
+            if r.returncode == 0:
+                return
+        except Exception:
+            pass
         subprocess.Popen([exe], cwd=app_dir,
-                         creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+                         creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | 0x01000000)
 
 
 def _extract_tree(pkg, app_dir):
