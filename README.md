@@ -308,9 +308,10 @@ The web UI is self-contained: no CDN, no external fonts, no analytics, no third-
 
 **1.1.0.0 (Latest)**
 
+- Per-port access policy: optional sign-in per port, takeover scope by source network (Local / LAN / Internet).
 - Management console revamp: four tabs (Status / Ports / Users / Firewall), traffic curves, monthly calendar.
 - Hourly traffic stats for single-day queries.
-- Full access & audit logging.
+- Full access & audit logging: real visitor IP (XFF-aware, spoof-proof), LAN + public IP columns with auto-discovered NAT egress, readable local-time timestamps.
 - Global visitor firewall with blacklist / whitelist modes.
 - Bilingual UI: English / Simplified Chinese.
 - Single live session per account (new login takes over).
