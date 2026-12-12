@@ -10,6 +10,8 @@ from accesslog import write_event, lan_public, is_private_ip as _is_private_ip
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if getattr(sys, 'frozen', False):
     BASE_DIR = os.path.join(os.path.dirname(sys.executable), 'src')
+if os.environ.get('PF_APP_DIR'):   # 换手续副本（pf-apply.exe 住在 pf_update）显式认装机目录，路径基不跟 exe 走
+    BASE_DIR = os.path.join(os.environ['PF_APP_DIR'], 'src')
 CONFIG_PATH = os.path.join(BASE_DIR, 'config.json')
 DB_PATH = os.path.join(BASE_DIR, 'gateway.db')
 PAGES_DIR = os.path.join(BASE_DIR, 'pages')

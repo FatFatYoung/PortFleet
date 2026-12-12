@@ -342,11 +342,22 @@ def _stop_all(app_dir):
             subprocess.run(cmd, creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=30)
         except Exception:
             pass
+    try:
+        if os.path.exists(stop):
+            os.remove(stop)   # 兜底：没人消费的陈旧 stop 文件不许留（曾把新主管一枪撂倒）
+    except Exception:
+        pass
 
 
 def _start_all(app_dir):
     exe = os.path.join(app_dir, 'PortFleet.exe')
     if os.path.exists(exe):
+        try:
+            stop = os.path.join(app_dir, 'portfleet.stop')
+            if os.path.exists(stop):
+                os.remove(stop)   # 陈旧 stop 文件清掉再拉起
+        except Exception:
+            pass
         subprocess.Popen([exe], cwd=app_dir,
                          creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
 
@@ -500,9 +511,10 @@ def apply_update(pkg, target, app_dir=None, manage_services=True, health_fn=None
         _meta(result='failed', to=target or '', error=msg)
         _upd_set(state='failed', error=msg)
         return False, msg
-    msg = T('升级到 %s 完成', 'Update to %s complete') % (target or '?')
+    # 先落终局再贺词：T() 走 admin.load_config，哪怕文案层出岔子也不能丢结果
     _meta(result='ok', to=target or '', error='')
     _upd_set(state='idle', error='')
+    msg = T('升级到 %s 完成', 'Update to %s complete') % (target or '?')
     return True, msg
 
 
@@ -513,15 +525,22 @@ def _spawn_applier(tree, target):
     装机形态 PortFleet.exe 是 onedir 布局：光拷 exe 会 'Failed to load Python DLL'（_internal 必须一起搬）；
     副本住在 pf_update 里路径基会漂，PF_APP_DIR 显式认回装机目录。"""
     copy = os.path.join(WORK_DIR, 'pf-apply.exe')
-    try:
-        shutil.copy2(sys.executable, copy)
-        internal = os.path.join(os.path.dirname(sys.executable), '_internal')
-        if os.path.isdir(internal):
-            dst = os.path.join(WORK_DIR, '_internal')
-            shutil.rmtree(dst, ignore_errors=True)
-            shutil.copytree(internal, dst)
-    except Exception as e:
-        return False, T('升级执行副本创建失败: %s', 'Cannot create updater copy: %s') % e
+    last = None
+    for _ in range(5):
+        try:
+            shutil.copy2(sys.executable, copy)
+            internal = os.path.join(os.path.dirname(sys.executable), '_internal')
+            if os.path.isdir(internal):
+                dst = os.path.join(WORK_DIR, '_internal')
+                shutil.rmtree(dst, ignore_errors=True)
+                shutil.copytree(internal, dst)
+            last = None
+            break
+        except Exception as e:
+            last = e
+            time.sleep(2)   # 杀软瞬锁/删除挂起：缓一下再试
+    if last is not None:
+        return False, T('升级执行副本创建失败: %s', 'Cannot create updater copy: %s') % last
     out = open(os.path.join(WORK_DIR, 'apply.log'), 'a', encoding='utf-8', errors='replace')
     try:
         env = dict(os.environ)
@@ -617,6 +636,10 @@ def update_install(applier=None, pkg=None):
         ok, msg = fn(pkg, target)
     except Exception as e:
         ok, msg = False, str(e)
+    if not ok:
+        # 没拉起来就回滚状态，别卡在 installing（横幅走 failed 自然恢复）
+        _meta(result='failed', to=target, error=msg)
+        _upd_set(state='failed', error=msg)
     return ok, msg
 
 

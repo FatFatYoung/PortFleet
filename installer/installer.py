@@ -360,5 +360,18 @@ if __name__ == '__main__':
         relaunch_as_admin()
         sys.exit(0)
     single_instance()
-    lang = choose_lang()
-    run_window(mode, lang)
+    lang = next((a.split('=', 1)[1] for a in args if a.startswith('--lang=')), None)
+    if lang not in ('zh', 'en'):
+        lang = None
+    if '--quiet' in args:
+        # 全静默（脚本/自动化用）：不弹语言窗和进度窗，直接干
+        try:
+            if mode == 'install':
+                install_steps(lambda s: None, STR[lang or 'en'], lang or 'en')
+            else:
+                uninstall_steps(lambda s: None, STR[lang or 'en'])
+            sys.exit(0)
+        except Exception as e:
+            sys.stderr.write('%s failed: %s\n' % (mode, e))
+            sys.exit(1)
+    run_window(mode, lang or choose_lang())
