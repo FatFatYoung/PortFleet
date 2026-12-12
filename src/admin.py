@@ -1009,8 +1009,12 @@ def admin_update_check():
         return jsonify(ok=False, error='unauthorized'), 401
     sys.path.insert(0, BASE_DIR)
     import updater
+    manual = request.args.get('manual') == '1'
     u = updater._upd()
-    if not u.get('checkedAt') and u.get('state', 'idle') == 'idle':
+    if manual:
+        updater.check_update(manual=True, force=True)     # 手动检查 = 同步真查（绕过 5 分钟缓存）
+    elif time.time() - (u.get('checkedAt') or 0) > updater.CHECK_INTERVAL:
+        # 自动检查按 5 分钟节流重查（不能只查一次：skip/失败/重启后要能再查）
         threading.Thread(target=updater.check_update, daemon=True).start()
     return jsonify(ok=True, **updater.snapshot())
 
