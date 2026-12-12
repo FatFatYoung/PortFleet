@@ -154,10 +154,16 @@ pyautogui.FAILSAFE = False
 def gui_install():
     proc = subprocess.Popen([DIST_EXE])
     w = None
+    # 窗口白名单：资源管理器恰好叫 'PortFleet'（项目目录名）会撞标题，Edge 标题也含 PortFleet——
+    # 只认安装器真窗（2026-12-12 install 哨兵假阳性教训：点到资源管理器，旧 config 让哨兵恒 True）
+    _WIN_TITLES = ('PortFleet Installer', 'PortFleet Install', 'PortFleet Uninstall',
+                   'PortFleet 安装', 'PortFleet 卸载')
+    def _wins():
+        return [x for x in pyautogui.getWindowsWithTitle('PortFleet') if x.title.strip() in _WIN_TITLES]
     # onefile 解压+起窗在慢机上常超 8s（2026-12-10 实测窗口 5-10s 才冒头，sleep(8) 踩线竞态连输两把），
     # 改为轮询等窗出现（上限 90s），等到了才点，杜绝"点击落在窗口出生前"的空点
     for _ in range(90):
-        wins = pyautogui.getWindowsWithTitle('PortFleet')
+        wins = _wins()
         if wins:
             w = wins[0]
             break
@@ -168,22 +174,23 @@ def gui_install():
     else:
         print('GUI win locate fail, use fixed')
         x0, y0, w0, h0 = 104, 104, 376, 229
-    def click_until_gone(fy, tries=8):
+    def click_until_gone(fx, fy, tries=8):
         for _ in range(tries):
-            wins = pyautogui.getWindowsWithTitle('PortFleet')
+            wins = _wins()
             if not wins:
                 return True
             w = wins[0]
-            pyautogui.click(w.left + int(w.width * 0.5), w.top + int(w.height * fy))
+            pyautogui.click(w.left + int(w.width * fx), w.top + int(w.height * fy))
             time.sleep(1.5)
-        return not pyautogui.getWindowsWithTitle('PortFleet')
-    click_until_gone(0.80)
+        return not _wins()
+    # 语言窗 OK=左钮（2026-12-12 双钮布局：OK/Cancel 并排，点 50% 宽落两钮空隙必空点）
+    click_until_gone(0.35, 0.81)
     for _ in range(60):
         if os.path.exists(CONFIG_PATH):
             break
         time.sleep(1)
     time.sleep(3)
-    click_until_gone(0.89)
+    click_until_gone(0.5, 0.89)
     try:
         proc.wait(timeout=30)
     except Exception:
@@ -191,6 +198,14 @@ def gui_install():
     return os.path.exists(CONFIG_PATH)
 
 print('--- PHASE 1: install ---')
+# 考场自洁（装机前）：清残留安装+杀残留进程，否则 gui_install 的 config.json 哨兵被旧安装喂假阳性
+# （2026-12-12 教训：install 哨兵从未真验过新包，25/25 全绿里 install 一项全是旧 config 假象）
+import shutil as _sh, subprocess as _sp
+_sp.run(['taskkill', '/f', '/im', 'gateway.exe'], capture_output=True)
+_sp.run(['taskkill', '/f', '/im', 'PortFleet.exe'], capture_output=True)
+time.sleep(2)
+if os.path.exists(DST):
+    _sh.rmtree(DST, ignore_errors=True)
 ok_install = gui_install()
 verdicts['install'] = ok_install
 print('install:', ok_install)
