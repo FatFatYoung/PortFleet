@@ -666,6 +666,7 @@ async function manualCheck() {
   try { r = await api('/api/admin/update-check', {force: true}); }
   catch (e) { toast(t('check_failed'), true); return; }
   if (!r.ok) { toast(r.error || t('check_failed'), true); return; }
+  if (r.error) { toast(r.error, true); return; }
   if (r.has_update) {
     $('upd-ver').textContent = r.version || '-';
     $('upd-mask').style.display = 'flex';
