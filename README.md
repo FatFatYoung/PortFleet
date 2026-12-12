@@ -35,6 +35,7 @@ One account database, one admin console, one login gate for everything you manag
 - **Per-user port ACLs** — decide precisely which user may reach which managed ports
 - **Per-port sign-in switch** (optional): `auth: off` lets a managed port skip the login wall while still going through the gateway (HTTPS proxying and access logging intact); default is `required`, and a port can never be both sign-off and fully bypassed
 - Session cookies are **host-scoped** with sliding renewal; a logged-in user stays logged in across auth-page port rotations and gateway restarts within the session window
+- **One live session per account** — signing in on a new device takes over and signs the previous one out
 - **Local access is gated too** — requests to localhost or the machine's own IP go through the gateway like any other client; only the gateway's own upstream connections are exempted via a reserved source-port range
 - **Full access & audit logging** — one JSONL trail records every request and login with the complete IP chain (LAN and public), plus who did what in the admin console (see **Access & audit log**)
 - Admin console has its own account, its own session lifetime and its own password
@@ -43,6 +44,7 @@ One account database, one admin console, one login gate for everything you manag
 
 - Fixed configurable port, default **`28765`** — `admin_port` changes take effect immediately (hot reload) and roll back automatically if the new port is busy
 - Manage takeover ports (`{name, listen, target, scheme, cert_mode, cert, key}`), users and per-user port ACLs — `target` is optional: leave it empty and the gateway auto-targets `http://<the IP the client used>:<listen>` (it connects back through the same address the client reached, which is what IP-bound sites such as IIS bindings require; if the site only listens on `127.0.0.1`, the gateway detects that and connects there instead; fill it only for advanced setups, e.g. a backend on another host or port). With an explicit `target`, the request's Host header is rewritten to the target's own host name (standard reverse-proxy behavior); with an empty `target`, the Host the client used passes through unchanged
+- **Four tabs** (Status / Ports / Users / Firewall) — visitor & page-view traffic curves with a date-range picker (single-day queries drill down to hourly buckets) and a monthly calendar; the console speaks **English and Simplified Chinese**
 - Change the admin password; monitor gateway / redirector / auth-page status
 - **Per-user online status** (green/red dot) and a "Users online" stat; closing all of a user's tabs disconnects that session immediately (re-verification required)
 - One-click updates with a confirm banner (see **Auto update**)
@@ -322,7 +324,6 @@ The web UI is self-contained: no CDN, no external fonts, no analytics, no third-
 - Log timestamps use the server's local timezone in readable format.
 - Session lifetimes: admin console 12h / guest 4h, persistent across restarts.
 - Takeover mode is now a single nested selector (Local / LAN / Internet).
-- Installer windows use the project logo.
 
 **Security**
 
