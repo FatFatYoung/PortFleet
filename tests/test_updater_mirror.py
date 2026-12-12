@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """updater 双源下载单测（2026-12-12 镜像优先、Releases 兜底）。
-mock 网络层（urlretrieve / Releases API）断言：
+mock 网络层（_urlopen / Releases API）断言：
   镜像好→只用镜像；镜像网络挂→兜底 Releases；镜像坏包(hash)→兜底 Releases；
   双坏包→拒装；双网络挂→下载失败；check_update 的 mirror_url 拼接。
 跑法：python tests/test_updater_mirror.py
@@ -18,7 +18,7 @@ import updater  # noqa: E402
 ORIG_CHECK = updater.check_update
 ORIG_GET = updater._get
 ORIG_LOAD = updater.load_config
-ORIG_RETRIEVE = updater.urllib.request.urlretrieve
+ORIG_URLOPEN = updater._urlopen
 ORIG_ADMIN = updater._is_admin
 
 GOOD = b'good-package-bytes'
@@ -67,17 +67,17 @@ class TestDualSourceDownload(unittest.TestCase):
 
     def tearDown(self):
         updater.check_update = ORIG_CHECK
-        updater.urllib.request.urlretrieve = ORIG_RETRIEVE
+        updater._urlopen = ORIG_URLOPEN
         updater._is_admin = ORIG_ADMIN
 
     def _run(self, behavior):
         """behavior(url) -> bytes 抛异常代替失败；返回 (ok, msg, 调用序)"""
-        def fake_retrieve(url, pkg):
+        def fake_urlopen(req, timeout=None):
+            url = getattr(req, 'full_url', str(req))
             self.calls.append(url)
             data = behavior(url)
-            with open(pkg, 'wb') as f:
-                f.write(data)
-        updater.urllib.request.urlretrieve = fake_retrieve
+            return _FakeResp(data)
+        updater._urlopen = fake_urlopen
         updater.check_update = lambda: fake_info()
         ok, msg = updater.do_update()
         return ok, msg
@@ -117,6 +117,63 @@ class TestDualSourceDownload(unittest.TestCase):
         ok, msg = self._run(behavior)
         self.assertFalse(ok)
         self.assertEqual(len(self.calls), 2)
+
+
+class _FakeResp:
+    """假 HTTP 响应：支持 with + 分块 read（对齐 do_update 的 _urlopen 流式下载）"""
+
+    def __init__(self, data):
+        self._b = data
+
+    def read(self, n=-1):
+        if not self._b:
+            return b''
+        if n is None or n < 0:
+            out, self._b = self._b, b''
+            return out
+        out, self._b = self._b[:n], self._b[n:]
+        return out
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class TestTLSFallback(unittest.TestCase):
+    """TLS 验证失败降级重试（2026-12-12 客户机企业 MITM/缺根证书场景修复的防回潮锚）"""
+
+    def test_cert_error_retries_unverified(self):
+        calls = []
+
+        def fake_raw_urlopen(req, timeout=None, context=None):
+            calls.append(context)
+            if len(calls) == 1:
+                raise Exception('[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed')
+            return _FakeResp(b'{"ok":true}')
+
+        orig_raw = updater.urllib.request.urlopen
+        updater.urllib.request.urlopen = fake_raw_urlopen
+        try:
+            r = updater._urlopen(updater.urllib.request.Request('https://x/y'))
+            self.assertEqual(r.read(), b'{"ok":true}')
+        finally:
+            updater.urllib.request.urlopen = orig_raw
+        self.assertEqual(len(calls), 2)
+        self.assertIsNone(calls[0])          # 第一次走正常验证
+        self.assertIsNotNone(calls[1])       # 证书报错后降级重试（unverified context）
+
+    def test_non_cert_error_raises(self):
+        def fake_raw_urlopen(req, timeout=None, context=None):
+            raise IOError('net down')
+        orig_raw = updater.urllib.request.urlopen
+        updater.urllib.request.urlopen = fake_raw_urlopen
+        try:
+            self.assertRaises(IOError, updater._urlopen,
+                              updater.urllib.request.Request('https://x/y'))
+        finally:
+            updater.urllib.request.urlopen = orig_raw
 
 
 if __name__ == '__main__':
