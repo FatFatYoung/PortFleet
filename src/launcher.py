@@ -16,7 +16,7 @@ STOP_FILE = os.path.join(APP_DIR, 'portfleet.stop')
 CONFIG_PATH = os.path.join(SRC_DIR, 'config.json')
 PY = sys.executable
 TASK_NAME = 'PortFleet'
-VERSION = '1.0.0.0'
+VERSION = '1.1.0.0'
 COMPONENTS = {'admin': 'admin', 'auth': 'authsvc', 'redirector': 'redirector'}
 CREATE_NO_WINDOW = 0x08000000
 CREATE_SUSPENDED = 0x00000004
@@ -72,7 +72,22 @@ def _assign(p):
 
 
 def log(msg):
-    print('[%s] %s' % (time.strftime('%H:%M:%S'), msg), flush=True)
+    line = '%s [launcher] %s' % (time.strftime('%Y-%m-%d %H:%M:%S'), msg)
+    try:
+        os.makedirs(LOG_DIR, exist_ok=True)
+        with open(os.path.join(LOG_DIR, 'launcher.log'), 'a', encoding='utf-8', errors='replace') as f:
+            f.write(line + '\n')
+    except Exception:
+        print(line, flush=True)
+
+
+def T(zh, en):
+    """用户可见文案双语化（2026-12-12 杨总"肯定都要双语化"）：按 ui_lang 出语言。"""
+    try:
+        lang = json.load(open(CONFIG_PATH, encoding='utf-8')).get('ui_lang') or 'en'
+    except Exception:
+        lang = 'en'
+    return zh if lang == 'zh' else en
 
 
 def _msgbox(text, flags):
@@ -186,7 +201,27 @@ def start_components():
 def watchdog_loop(auto_open=False):
     _init_job()
     os.makedirs(LOG_DIR, exist_ok=True)
+    # 单实例互斥（2026-12-10）：双实例各持一套影子口 map 互相重摇（实测事故：reap/realloc
+    # 追尾、伪 502/拒绝连接），第二个总控直接退出，绝不并跑
+    global _singleton
+    _singleton = _singleton_handle()
+    if _singleton is None:
+        log('another PortFleet service instance is already running (single-instance guard)')
+        if auto_open:
+            # 快捷方式双击语义=打开管理页（2026-12-11 杨总报障#2）：服务已在跑就开页再退，
+            # 不能干退——2026-12-10 单实例守卫把双击开页弄丢了
+            try:
+                _open_admin_when_ready(timeout=6)
+            except Exception:
+                pass
+        log('second instance exited')
+        return
     log('PortFleet v%s service started (4 components + watchdog, windowless)' % VERSION)
+    try:
+        with open(os.path.join(APP_DIR, 'portfleet.pid'), 'w', encoding='utf-8') as f:
+            f.write(str(os.getpid()))
+    except OSError:
+        pass
     if auto_open:
         import threading
         threading.Thread(target=_open_admin_when_ready, daemon=True).start()
@@ -212,6 +247,10 @@ def watchdog_loop(auto_open=False):
                 except Exception:
                     pass
             time.sleep(1)
+            try:
+                os.remove(os.path.join(APP_DIR, 'portfleet.pid'))
+            except OSError:
+                pass
             return
         for name, p in list(procs.items()):
             if p.poll() is not None:
@@ -230,20 +269,111 @@ def watchdog_loop(auto_open=False):
                     log('restart failed: %s' % e)
 
 
+def _singleton_handle():
+    """全局服务互斥体（照 installer 单实例惯例）：
+    返回句柄=本进程持有；None=已有总控在跑（稍等重试 6s 让旧实例退出收尾）；False=创建失败（放行）"""
+    k32 = ctypes.windll.kernel32
+    for _ in range(6):
+        try:
+            mu = k32.CreateMutexW(None, False, 'Global\\PortFleet_Service_Mutex')
+        except Exception:
+            return False
+        if not mu:
+            return False
+        if k32.GetLastError() == 183:   # ERROR_ALREADY_EXISTS
+            k32.CloseHandle(mu)
+            time.sleep(1)               # 对方正在退出收尾，稍等重试
+            continue
+        return mu
+    return None
+
+
+def _singleton_exists():
+    try:
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenMutexW(0x00100000, False, 'Global\\PortFleet_Service_Mutex')  # SYNCHRONIZE
+        if h:
+            k32.CloseHandle(h)
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _product_procs():
+    """安装目录内的本产品进程（总控/组件/网关），排除自己——认路径不认进程名（同 uninstall 判法）。
+    PowerShell 挂了退回空表（判活另有互斥体兜着，不靠这一条腿）"""
+    try:
+        ps = ("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and "
+              "$_.ExecutablePath.StartsWith('%s\\') -and $_.ProcessId -ne %d } | "
+              "Select-Object -ExpandProperty ProcessId") % (APP_DIR.replace("'", "''"), os.getpid())
+        r = _quiet_run(['powershell', '-NoProfile', '-Command', ps])
+        return [int(x) for x in (r.stdout or b'').decode('gbk', 'replace').split() if x.strip().isdigit()]
+    except Exception:
+        return []
+
+
+def _force_stop_tree():
+    """软停超时兜底：优先按 pid 文件点杀总控树（tasklist 验明正身，防 pid 被复用误杀无辜）；
+    没有 pid 文件（旧版总控/孤儿组件）退化为按安装目录收全部本产品进程"""
+    killed = False
+    pid_path = os.path.join(APP_DIR, 'portfleet.pid')
+    pid = None
+    try:
+        with open(pid_path, 'r', encoding='utf-8') as f:
+            pid = int(f.read().strip())
+    except Exception:
+        pid = None
+    if pid:
+        try:
+            r = _quiet_run(['tasklist', '/FI', 'PID eq %d' % pid, '/FO', 'CSV', '/NH'])
+            if 'PortFleet.exe' in (r.stdout or b'').decode('gbk', 'replace'):
+                _quiet_run(['taskkill', '/PID', str(pid), '/T', '/F'])
+                killed = True
+        except Exception:
+            pass
+    if not killed:
+        for p in _product_procs():
+            try:
+                _quiet_run(['taskkill', '/PID', str(p), '/T', '/F'])
+                killed = True
+            except Exception:
+                pass
+    try:
+        os.remove(pid_path)
+    except OSError:
+        pass
+    return killed
+
+
 def stop_service():
-    """--stop：通知总控优雅退出（总控死则 Job Object 收走全部组件）"""
+    """--stop：软停（停止旗，总控死则 Job Object 收走全部组件）+ 超时强收兜底。
+    2026-12-10 修：软停 12s 期限撞上装机期系统卡顿会错过吃旗（实测事故：旧栈留着跑，
+    新总控一上就是双实例对打影子口，reap/realloc 追尾，客户看到 502/拒绝连接）。
+    现以"产品进程/互斥体还在不在"为判活，超时强收，绝不留旧栈。"""
+    if not _product_procs() and not _singleton_exists():
+        log('--stop: no running service found')
+        return 0
     with open(STOP_FILE, 'w') as f:
         f.write('stop')
     for _ in range(12):
         time.sleep(1)
-        if not os.path.exists(STOP_FILE):
+        if not _product_procs() and not _singleton_exists():
+            try:
+                os.remove(STOP_FILE)
+            except OSError:
+                pass
             log('--stop done, service exited')
             return 0
+    killed = _force_stop_tree()
     try:
         os.remove(STOP_FILE)
     except OSError:
         pass
-    log('--stop: no running service found')
+    if killed and not _product_procs() and not _singleton_exists():
+        log('--stop done, service force-stopped (tree killed)')
+    else:
+        log('--stop: service may still be running after force-stop, check logs\\launcher.log')
     return 0
 
 
@@ -304,7 +434,7 @@ def _open_admin_when_ready(timeout=40):
 def install():
     if not is_admin():
         log('install requires administrator privileges')
-        _msgbox('需要管理员权限\n\n请右键本程序，选择"以管理员身份运行"后重试。', MB_ICONERROR)
+        _msgbox(T('需要管理员权限\n\n请右键本程序，选择"以管理员身份运行"后重试。', 'Administrator rights required.\n\nRight-click this program and choose "Run as administrator", then try again.'), MB_ICONERROR)
         return 1
     if FROZEN:
         tr = '"%s" --autostart' % os.path.abspath(sys.executable)
@@ -324,7 +454,7 @@ def uninstall():
             log('elevation requested, elevated instance continues uninstall')
             return 0
         log('uninstall requires administrator privileges')
-        _msgbox('需要管理员权限\n\n请右键本程序，选择"以管理员身份运行"后重试。', MB_ICONERROR)
+        _msgbox(T('需要管理员权限\n\n请右键本程序，选择"以管理员身份运行"后重试。', 'Administrator rights required.\n\nRight-click this program and choose "Run as administrator", then try again.'), MB_ICONERROR)
         return 1
     stop_service()
     _quiet_run(['schtasks', '/end', '/tn', TASK_NAME])
@@ -332,7 +462,7 @@ def uninstall():
     log('scheduled task unregister: %s' % ('OK' if r.returncode == 0 else 'FAIL'))
     _remove_shortcuts()
     log('uninstall complete: service stopped, autostart unregistered')
-    _msgbox('卸载完成\n\n服务已停止，开机自启已注销。\n可删除安装目录：%s' % APP_DIR, MB_ICONINFORMATION)
+    _msgbox(T('卸载完成\n\n服务已停止，开机自启已注销。\n可删除安装目录：%s', 'Uninstall complete.\n\nThe service has been stopped and the startup entry removed.\nYou may delete the install directory: %s') % APP_DIR, MB_ICONINFORMATION)
     return 0
 
 

@@ -8,8 +8,8 @@
 <style>
   * { margin:0; padding:0; box-sizing:border-box; }
   body { font-family:"Microsoft YaHei",sans-serif; background:#0f172a; color:#e2e8f0; min-height:100vh; }
-  .top { background:#1e293b; border-bottom:1px solid #334155; padding:16px 28px; display:flex; align-items:center; justify-content:space-between; }
-  .top h1 { font-size:18px; color:#38bdf8; }
+  .top { background:#1e293b; border-bottom:1px solid #334155; padding:14px 28px; display:flex; align-items:center; gap:34px; }
+  .top h1 { font-size:18px; color:#38bdf8; white-space:nowrap; }
   .top h1 span { font-size:12px; color:#64748b; margin-left:10px; }
   .top h1 span.ver { cursor:pointer; }
   .top h1 span.ver:hover { color:#38bdf8; text-decoration:underline; }
@@ -20,7 +20,11 @@
   .langsw a { cursor:pointer; text-decoration:none; color:#64748b; padding:2px 4px; border-radius:4px; }
   .langsw a.on { color:#38bdf8; font-weight:bold; }
   .langsw a:hover { color:#38bdf8; }
-  .wrap { max-width:1080px; margin:24px auto; padding:0 20px; }
+  .tabs { display:flex; gap:26px; flex:1; justify-content:center; }
+  .tabs a { font-size:15px; font-weight:bold; color:#e2e8f0; cursor:pointer; text-decoration:none; padding:6px 2px 10px; border-bottom:3px solid transparent; }
+  .tabs a.on { color:#38bdf8; border-bottom-color:#0ea5e9; }
+  .tabs a:hover { color:#38bdf8; }
+  .wrap { max-width:1080px; margin:22px auto 0; padding:0 20px; }
   .grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
   .panel { background:#1e293b; border:1px solid #334155; border-radius:12px; padding:20px; }
   .panel h2 { font-size:15px; color:#e2e8f0; margin-bottom:14px; border-left:3px solid #0ea5e9; padding-left:10px; }
@@ -28,13 +32,15 @@
   th, td { text-align:left; padding:8px 6px; border-bottom:1px solid #283548; }
   th { color:#64748b; font-weight:normal; }
   td .del { color:#f87171; cursor:pointer; margin-left:8px; }
-  .row { display:flex; gap:8px; margin-top:12px; }
+  .row { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; align-items:center; }
   input, select { padding:9px 10px; background:#0f172a; border:1px solid #334155; border-radius:6px; color:#e2e8f0; font-size:13px; outline:none; }
   input:focus { border-color:#38bdf8; }
   button { padding:9px 16px; background:#0ea5e9; color:#fff; border:none; border-radius:6px; font-size:13px; cursor:pointer; white-space:nowrap; }
   button:hover { background:#0284c7; }
   button.red { background:#dc2626; }
   button.red:hover { background:#b91c1c; }
+  button.ghost { background:#334155; }
+  button.ghost:hover { background:#475569; }
   .stat { display:flex; gap:14px; flex-wrap:wrap; }
   .stat + .stat { margin-top:14px; }
   .stat .item { background:#0f172a; border:1px solid #283548; border-radius:8px; padding:12px 16px; min-width:150px; flex:1 1 0; position:relative; }
@@ -49,6 +55,40 @@
   .login-mask { position:fixed; inset:0; background:rgba(15,23,42,.92); display:flex; align-items:center; justify-content:center; z-index:100; }
   .login-box { background:#1e293b; border:1px solid #334155; border-radius:12px; padding:36px; width:340px; }
   .login-box h2 { color:#38bdf8; font-size:18px; margin-bottom:18px; text-align:center; }
+  .fw-chips-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}
+  .fw-chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  .fw-chip{display:inline-flex;align-items:center;gap:6px;background:#16a34a;color:#fff;border-radius:999px;padding:4px 12px;font-size:12px}
+  .fw-chip i{cursor:pointer;font-style:normal;opacity:.85;font-weight:700}
+  .fw-chip i:hover{opacity:1}
+  /* ---- 曲线图卡片 ---- */
+  .chartcard { background:#fff; border-radius:10px; padding:14px 16px 8px; margin-top:2px; }
+  .charthead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end; margin-bottom:6px; }
+  .pill { padding:5px 11px; font-size:12px; border-radius:14px; border:1px solid #cbd5e1; background:#f1f5f9; color:#334155; cursor:pointer; }
+  .pill.on { background:#1d4ed8; border-color:#1d4ed8; color:#fff; }
+  .pill:hover { background:#dbeafe; }
+  .pill.on:hover { background:#1e40af; }
+  .dtrig { display:flex; align-items:center; gap:6px; padding:5px 10px; font-size:12px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; color:#334155; cursor:pointer; }
+  .chart-wrap { position:relative; }
+  .chart-svg { width:100%; height:auto; display:block; }
+  .dpop { position:absolute; right:0; top:38px; background:#fff; border:1px solid #cbd5e1; border-radius:10px; box-shadow:0 12px 34px rgba(2,6,23,.30); padding:12px; z-index:60; display:none; color:#334155; }
+  .dp-months { display:flex; gap:18px; }
+  .dp-nav { display:flex; align-items:center; justify-content:space-between; font-size:13px; font-weight:bold; color:#111827; margin-bottom:6px; width:190px; }
+  .dp-nav a { cursor:pointer; padding:0 8px; color:#64748b; font-size:16px; }
+  .dp-nav a:hover { color:#1d4ed8; }
+  .dp-grid { display:grid; grid-template-columns:repeat(7,26px); gap:2px; }
+  .dp-grid .wd { font-size:11px; color:#94a3b8; text-align:center; padding:3px 0; }
+  .dp-grid .dd { font-size:12px; text-align:center; padding:5px 0; border-radius:5px; cursor:pointer; }
+  .dp-grid .dd:hover { background:#dbeafe; }
+  .dp-grid .dd.dim { color:#cbd5e1; cursor:default; }
+  .dp-grid .dd.dim:hover { background:transparent; }
+  .dp-grid .dd.inr { background:#eff6ff; color:#1d4ed8; }
+  .dp-grid .dd.end { background:#1d4ed8; color:#fff; font-weight:bold; }
+  .dp-foot { margin-top:10px; border-top:1px solid #e2e8f0; padding-top:8px; font-size:12px; color:#475569; display:flex; gap:16px; flex-wrap:wrap; }
+  .dp-foot b { color:#1d4ed8; }
+  .foot { text-align:center; color:#475569; font-size:12px; padding:22px 0 26px; }
+  .foot a { color:inherit; text-decoration:none; }
+  .foot a:hover { text-decoration:underline; }
+  .cfgcard .row { margin-top:10px; }
 </style>
 </head>
 <body>
@@ -79,6 +119,12 @@
 
 <div class="top">
   <h1>PortFleet <span class="ver" id="ver" onclick="manualCheck()" data-i18n-tip="tip_check">v{{VERSION}}</span></h1>
+  <div class="tabs">
+    <a id="tab-status" class="on" onclick="showTab('status')" data-i18n="tab_status">运行状态</a>
+    <a id="tab-ports" onclick="showTab('ports')" data-i18n="tab_ports">端口管理</a>
+    <a id="tab-users" onclick="showTab('users')" data-i18n="tab_users">用户管理</a>
+    <a id="tab-fw" onclick="showTab('fw')" data-i18n="tab_fw">防火墙管理</a>
+  </div>
   <div class="topright">
     <div class="langsw">
       <a data-l="en" onclick="setLang('en')">English</a><span>·</span><a data-l="zh" onclick="setLang('zh')">简体中文</a>
@@ -88,44 +134,134 @@
 </div>
 
 <div class="wrap">
-  <div class="grid">
-    <div class="panel" style="grid-column:1/3">
+
+  <!-- ============ 运行状态 ============ -->
+  <div id="view-status" class="tabview">
+    <div class="panel">
       <h2 data-i18n="sec_status">运行状态</h2>
       <div class="stat" id="stat"></div>
-  <div class="stat" id="stat2"></div>
+      <div class="stat" id="stat2"></div>
     </div>
 
+    <div class="panel" style="margin-top:20px">
+      <h2 data-i18n="chart_uv">在线访客曲线图</h2>
+      <div class="chartcard">
+        <div class="charthead">
+          <span class="pill on" id="uv-pr-today" onclick="dpPreset('uv','today')" data-i18n="pr_today">今天</span>
+          <span class="pill" id="uv-pr-yesterday" onclick="dpPreset('uv','yesterday')" data-i18n="pr_yesterday">昨天</span>
+          <span class="pill" id="uv-pr-7" onclick="dpPreset('uv',7)" data-i18n="pr_7">近7日</span>
+          <span class="pill" id="uv-pr-30" onclick="dpPreset('uv',30)" data-i18n="pr_30">近30日</span>
+          <span class="pill" id="uv-pr-90" onclick="dpPreset('uv',90)" data-i18n="pr_90">近90日</span>
+          <span class="dtrig" id="uv-trig" onclick="dpToggle('uv')"><span id="uv-range">-</span> &#128197;</span>
+        </div>
+        <div class="chart-wrap">
+          <div class="dpop" id="uv-pop">
+            <div class="dp-months">
+              <div>
+                <div class="dp-nav"><a onclick="dpNav('uv',-1)">&#8249;</a><span id="uv-m1">-</span><span style="width:20px"></span></div>
+                <div class="dp-grid" id="uv-g1"></div>
+              </div>
+              <div>
+                <div class="dp-nav"><span style="width:20px"></span><span id="uv-m2">-</span><a onclick="dpNav('uv',1)">&#8250;</a></div>
+                <div class="dp-grid" id="uv-g2"></div>
+              </div>
+            </div>
+            <div class="dp-foot">
+              <span data-i18n="dp_start">已选择开始日期</span>：<b id="uv-s1">-</b>
+              <span data-i18n="dp_end">已选择结束日期</span>：<b id="uv-s2">-</b>
+              <button style="margin-left:auto;padding:5px 14px" onclick="dpApply('uv')" data-i18n="dp_apply">应用</button>
+            </div>
+          </div>
+          <div id="uv-chart"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:20px">
+      <h2 data-i18n="chart_hits">访问量曲线图</h2>
+      <div class="chartcard">
+        <div class="charthead">
+          <span class="pill on" id="hits-pr-today" onclick="dpPreset('hits','today')" data-i18n="pr_today">今天</span>
+          <span class="pill" id="hits-pr-yesterday" onclick="dpPreset('hits','yesterday')" data-i18n="pr_yesterday">昨天</span>
+          <span class="pill" id="hits-pr-7" onclick="dpPreset('hits',7)" data-i18n="pr_7">近7日</span>
+          <span class="pill" id="hits-pr-30" onclick="dpPreset('hits',30)" data-i18n="pr_30">近30日</span>
+          <span class="pill" id="hits-pr-90" onclick="dpPreset('hits',90)" data-i18n="pr_90">近90日</span>
+          <span class="dtrig" id="hits-trig" onclick="dpToggle('hits')"><span id="hits-range">-</span> &#128197;</span>
+        </div>
+        <div class="chart-wrap">
+          <div class="dpop" id="hits-pop">
+            <div class="dp-months">
+              <div>
+                <div class="dp-nav"><a onclick="dpNav('hits',-1)">&#8249;</a><span id="hits-m1">-</span><span style="width:20px"></span></div>
+                <div class="dp-grid" id="hits-g1"></div>
+              </div>
+              <div>
+                <div class="dp-nav"><span style="width:20px"></span><span id="hits-m2">-</span><a onclick="dpNav('hits',1)">&#8250;</a></div>
+                <div class="dp-grid" id="hits-g2"></div>
+              </div>
+            </div>
+            <div class="dp-foot">
+              <span data-i18n="dp_start">已选择开始日期</span>：<b id="hits-s1">-</b>
+              <span data-i18n="dp_end">已选择结束日期</span>：<b id="hits-s2">-</b>
+              <button style="margin-left:auto;padding:5px 14px" onclick="dpApply('hits')" data-i18n="dp_apply">应用</button>
+            </div>
+          </div>
+          <div id="hits-chart"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 端口管理 ============ -->
+  <div id="view-ports" class="tabview" style="display:none">
     <div class="panel">
       <h2 data-i18n="sec_ports">接管端口（网站）</h2>
       <table>
-        <thead><tr><th data-i18n="col_name">名称</th><th data-i18n="col_listen">对外端口</th><th data-i18n="col_target">目标地址</th><th data-i18n="col_scheme">协议</th><th></th></tr></thead>
+        <thead><tr><th data-i18n="col_name">名称</th><th data-i18n="col_listen">对外端口</th><th data-i18n="col_target">目标地址</th><th data-i18n="col_scheme">协议</th><th data-i18n="col_policy">策略</th><th></th></tr></thead>
         <tbody id="ports-list"></tbody>
       </table>
       <div class="row">
         <input id="p-name" data-i18n-ph="ph_name" placeholder="名称" style="width:90px">
         <input id="p-listen" data-i18n-ph="ph_port" placeholder="端口" style="width:70px">
-        <input id="p-target" style="flex:1">
+        <input id="p-target" style="flex:1;min-width:180px">
         <select id="p-scheme"><option value="http">HTTP</option><option value="https">HTTPS</option></select>
+        <select id="p-auth"><option value="required" data-i18n="auth_required">需登录</option><option value="off" data-i18n="auth_off">免登录</option></select>
+        <span class="muted" style="margin:0" data-i18n="scope_mode">接管模式</span>
+        <select id="p-scope-mode"><option value="intranet" data-i18n="mode_intranet">本地模式</option><option value="lan" data-i18n="mode_lan">局域网模式</option><option value="internet" selected data-i18n="mode_internet">互联网模式</option></select>
         <button onclick="addPort()" data-i18n="add">添加</button>
       </div>
+      <div class="muted" data-i18n="hint_policy">访问策略（默认=需登录+互联网模式）。免登录=不跳登录页直接进站；接管模式三选一（递进包含）：本地模式=仅本机，局域网模式=本机+内网，互联网模式=全部来源；模式外的来源直接拒绝。</div>
       <div class="muted" data-i18n="hint_ports">添加后立即生效，无需重启；原网站无需任何改动。目标地址留空 = 自动取 http://127.0.0.1:对外端口</div>
     </div>
 
-    <div class="panel">
-      <h2 data-i18n="sec_users">用户管理</h2>
-      <table>
-        <thead><tr><th data-i18n="col_user">账号</th><th data-i18n="col_role">角色</th><th></th></tr></thead>
-        <tbody id="users-list"></tbody>
-      </table>
-      <div class="row">
-        <input id="u-name" data-i18n-ph="ph_user" placeholder="账号" style="width:100px">
-        <input id="u-pass" data-i18n-ph="ph_pass" placeholder="密码" type="password" style="width:100px">
-        <select id="u-role"><option value="0" data-i18n="role_user">普通用户</option><option value="1" data-i18n="role_admin">管理员</option></select>
-        <button onclick="addUser()" data-i18n="add">添加</button>
+    <div class="grid" style="margin-top:20px;grid-template-columns:1fr 1fr 1fr">
+      <div class="panel cfgcard">
+        <h2 data-i18n="sec_adminport">管理端口设置</h2>
+        <div class="row" style="margin-top:0">
+          <input id="cfg-admin-port" placeholder="28765" style="width:110px">
+          <button onclick="saveAdminPort()" data-i18n="save_restart">修改并重启</button>
+        </div>
+        <div class="muted" data-i18n="hint_adminport">修改后立即生效：浏览器将自动跳转新地址；若端口被占用会自动回滚并提示。</div>
+      </div>
+      <div class="panel cfgcard">
+        <h2 data-i18n="sec_auth_rot">认证端口轮换周期</h2>
+        <div class="row" style="margin-top:0">
+          <input id="cfg-rotate" data-i18n-ph="ph_rotate" placeholder="轮换周期(分钟)" style="width:130px">
+          <button onclick="saveAuthCfg('rotate')" data-i18n="save_apply">修改并生效</button>
+        </div>
+        <div class="muted" data-i18n="hint_auth_rot">认证页端口多久换一次（1-1440 分钟）。保存后立即生效。</div>
+      </div>
+      <div class="panel cfgcard">
+        <h2 data-i18n="sec_auth_sess">认证有效时长</h2>
+        <div class="row" style="margin-top:0">
+          <input id="cfg-session" data-i18n-ph="ph_session" placeholder="认证有效时长(分钟)" style="width:150px">
+          <button onclick="saveAuthCfg('sess')" data-i18n="save_apply">修改并生效</button>
+        </div>
+        <div class="muted" data-i18n="hint_auth_sess">用户登录后多久需要重新登录（5-10080 分钟）。保存后立即生效。</div>
       </div>
     </div>
 
-    <div class="panel" style="grid-column:1/3">
+    <div class="panel" style="margin-top:20px">
       <h2 data-i18n="sec_acl">用户可访问端口（ACL）</h2>
       <div class="row" style="margin-top:0">
         <select id="acl-user" onchange="renderAcl()" style="width:160px"></select>
@@ -133,44 +269,66 @@
       <div class="checkline" id="acl-ports"></div>
       <div class="row"><button onclick="saveAcl()" data-i18n="save_acl">保存该用户权限</button></div>
     </div>
+  </div>
 
-    <div class="panel">
-      <h2 data-i18n="sec_pass">修改我的密码</h2>
-      <div class="row" style="flex-direction:column;gap:8px">
-        <input id="cp-old" type="password" data-i18n-ph="ph_old" placeholder="原密码" style="width:100%">
-        <input id="cp-new" type="password" data-i18n-ph="ph_new" placeholder="新密码" style="width:100%">
-        <input id="cp-new2" type="password" data-i18n-ph="ph_new2" placeholder="确认新密码" style="width:100%">
-        <button onclick="changeMyPass()" data-i18n="modify">修改</button>
+  <!-- ============ 用户管理 ============ -->
+  <div id="view-users" class="tabview" style="display:none">
+    <div class="grid">
+      <div class="panel">
+        <h2 data-i18n="sec_users">用户管理</h2>
+        <table>
+          <thead><tr><th data-i18n="col_user">账号</th><th data-i18n="col_role">角色</th><th></th></tr></thead>
+          <tbody id="users-list"></tbody>
+        </table>
+        <div class="row">
+          <input id="u-name" data-i18n-ph="ph_user" placeholder="账号" style="width:100px">
+          <input id="u-pass" data-i18n-ph="ph_pass" placeholder="密码" type="password" style="width:100px">
+          <select id="u-role"><option value="0" data-i18n="role_user">普通用户</option><option value="1" data-i18n="role_admin">管理员</option></select>
+          <button onclick="addUser()" data-i18n="add">添加</button>
+        </div>
       </div>
-    </div>
-
-    <div class="panel">
-      <h2 data-i18n="sec_adminport">管理端口设置</h2>
-      <div class="row" style="margin-top:0">
-        <input id="cfg-admin-port" placeholder="28765" style="width:110px">
-        <button onclick="saveAdminPort()" data-i18n="save_apply">保存并热生效</button>
+      <div class="panel">
+        <h2 data-i18n="sec_pass">修改我的密码</h2>
+        <div class="row" style="flex-direction:column;gap:8px;align-items:stretch">
+          <input id="cp-old" type="password" data-i18n-ph="ph_old" placeholder="原密码" style="width:100%">
+          <input id="cp-new" type="password" data-i18n-ph="ph_new" placeholder="新密码" style="width:100%">
+          <input id="cp-new2" type="password" data-i18n-ph="ph_new2" placeholder="确认新密码" style="width:100%">
+          <button onclick="changeMyPass()" data-i18n="modify">修改</button>
+        </div>
       </div>
-      <div class="muted" data-i18n="hint_adminport">修改后立即生效：浏览器将自动跳转新地址；若端口被占用会自动回滚并提示。</div>
-    </div>
-
-    <div class="panel">
-      <h2 data-i18n="sec_auth_rot">认证端口轮换周期</h2>
-      <div class="row" style="margin-top:0">
-        <input id="cfg-rotate" data-i18n-ph="ph_rotate" placeholder="轮换周期(分钟)" style="width:130px">
-        <button onclick="saveAuthCfg('rotate')" data-i18n="save_apply">保存并热生效</button>
-      </div>
-      <div class="muted" data-i18n="hint_auth_rot">认证页端口多久换一次（1-1440 分钟）。保存后立即生效。</div>
-    </div>
-
-    <div class="panel">
-      <h2 data-i18n="sec_auth_sess">认证有效时长</h2>
-      <div class="row" style="margin-top:0">
-        <input id="cfg-session" data-i18n-ph="ph_session" placeholder="认证有效时长(分钟)" style="width:150px">
-        <button onclick="saveAuthCfg('sess')" data-i18n="save_apply">保存并热生效</button>
-      </div>
-      <div class="muted" data-i18n="hint_auth_sess">用户登录后多久需要重新登录（5-10080 分钟）。保存后立即生效。</div>
     </div>
   </div>
+
+  <!-- ============ 防火墙管理 ============ -->
+  <div id="view-fw" class="tabview" style="display:none">
+    <div class="panel">
+      <h2 data-i18n="sec_firewall">防火墙</h2>
+      <div class="row" style="margin-top:0">
+        <select id="fw-mode" onchange="fwSetMode()">
+          <option value="off" data-i18n="fw_off">关闭</option>
+          <option value="blacklist" data-i18n="fw_blacklist">黑名单模式</option>
+          <option value="whitelist" data-i18n="fw_whitelist">白名单模式</option>
+        </select>
+      </div>
+      <div class="muted" style="margin-top:12px" data-i18n="fw_blacklist_label">黑名单（名单内拒绝访问）</div>
+      <div class="row fw-chips-row">
+        <input id="fw-in-black" data-i18n-ph="ph_fw_ip" placeholder="IP 或网段，如 10.0.0.0/8"
+          onkeydown="if(event.key==='Enter'){fwAdd('black')}" style="flex:0 0 220px">
+        <button onclick="fwAdd('black')" data-i18n="add">添加</button>
+        <div class="fw-chips" id="fw-chips-black"></div>
+      </div>
+      <div class="muted" style="margin-top:12px" data-i18n="fw_whitelist_label">白名单（名单外拒绝）</div>
+      <div class="row fw-chips-row">
+        <input id="fw-in-white" data-i18n-ph="ph_fw_ip" placeholder="IP 或网段，如 10.0.0.0/8"
+          onkeydown="if(event.key==='Enter'){fwAdd('white')}" style="flex:0 0 220px">
+        <button onclick="fwAdd('white')" data-i18n="add">添加</button>
+        <div class="fw-chips" id="fw-chips-white"></div>
+      </div>
+      <div class="muted" data-i18n="hint_firewall">全局防火墙，作用于全部接管端口，先于上方访问策略生效（网络层拦截，管理端口不受影响）。黑名单模式：名单内 IP 拒绝访问，其他一律放行；白名单模式：名单内 IP 放行，其他一律拒绝。输入 IP 或网段（如 10.0.0.0/8）后点添加（回车也行），点 &#10005; 移除，支持 IPv4/IPv6；黑白两份名单分别保管，切换模式互不影响。注意：白名单模式下本机测试也会被拒，记得把 127.0.0.1 加进名单。被拒访客会记录在访问日志。约 5 秒热生效。</div>
+    </div>
+  </div>
+
+  <div class="foot"><a href="https://fatfatyoung.github.io/PortFleet" target="_blank" rel="noopener">&copy; FatFatYoung</a></div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -184,24 +342,34 @@ const I18N = {
     'title': 'PortFleet Admin Console',
     'login_title': 'PortFleet Admin Login',
     'account': 'Account', 'password': 'Password', 'login': 'Sign in', 'logout': 'Sign out',
+    'tab_status': 'Status', 'tab_ports': 'Ports', 'tab_users': 'Users', 'tab_fw': 'Firewall',
     'sec_status': 'Runtime Status', 'sec_ports': 'Takeover Ports (Websites)', 'sec_users': 'Users',
     'sec_acl': 'User Port Access (ACL)', 'sec_pass': 'Change My Password', 'sec_adminport': 'Admin Port Settings',
     'sec_auth_rot': 'Auth Port Rotation Period', 'sec_auth_sess': 'Session Validity',
+    'chart_uv': 'Online Visitors', 'chart_hits': 'Traffic', 'ax_uv': 'Visitors (people)', 'ax_hits': 'Requests',
+    'pr_today': 'Today', 'pr_yesterday': 'Yesterday', 'pr_7': 'Last 7 days', 'pr_30': 'Last 30 days', 'pr_90': 'Last 90 days',
+    'dp_start': 'Start date', 'dp_end': 'End date', 'dp_apply': 'Apply', 'no_data': 'No data',
     'col_name': 'Name', 'col_listen': 'Port', 'col_target': 'Target', 'col_scheme': 'Protocol',
     'col_user': 'Account', 'col_role': 'Role',
+    'col_policy': 'Policy', 'auth_required': 'Sign-in', 'auth_off': 'No sign-in', 'scope_mode': 'Takeover mode', 'mode_intranet': 'Local mode', 'mode_lan': 'LAN mode', 'mode_internet': 'Internet mode',
+    'hint_policy': 'Access policy (default = sign-in + Internet mode). No sign-in = straight to the site; takeover mode picks one (nested): Local = local only, LAN = local + LAN, Internet = all sources; sources outside the mode are dropped.',
     'ph_name': 'Name', 'ph_port': 'Port', 'ph_user': 'Account', 'ph_pass': 'Password',
     'ph_old': 'Current password', 'ph_new': 'New password', 'ph_new2': 'Confirm new password',
     'ph_rotate': 'Rotation period (min)', 'ph_session': 'Session validity (min)',
     'role_user': 'User', 'role_admin': 'Admin',
     'add': 'Add', 'del': 'Delete', 'reset_pass': 'Reset password',
-    'save_acl': 'Save permissions for this user', 'save_apply': 'Save & apply now', 'modify': 'Update',
+    'save_acl': 'Save permissions for this user', 'save_apply': 'Apply now', 'save_restart': 'Apply & restart', 'modify': 'Update',
     'hint_ports': 'Takes effect immediately, no restart needed; the original site needs no changes. Leave Target empty = auto http://127.0.0.1:external-port',
     'hint_adminport': 'Applies immediately: the browser will jump to the new address; if the port is taken, it rolls back and notifies you.',
     'hint_auth_rot': 'How often the auth-page port rotates (1-1440 min). Applies immediately.',
     'hint_auth_sess': 'How long a signed-in user stays signed in (5-10080 min). Applies immediately.',
-    'stat_admin_port': 'Admin port', 'stat_auth_port': 'Auth port (rotating)', 'stat_next_rotate': 'Next rotation',
-    'stat_rotate_min': 'Rotation period (min)', 'stat_session_min': 'Session validity (min)',
-    'stat_ports': 'Sites', 'stat_users': 'Users', 'stat_online_users': 'Users online', 'stat_gateway': 'Gateway', 'stat_redirector': 'Interceptor',
+    'sec_firewall': 'Firewall', 'fw_off': 'Off', 'fw_blacklist': 'Blacklist mode', 'fw_whitelist': 'Whitelist mode',
+    'fw_blacklist_label': 'Blacklist (listed IPs are dropped)', 'fw_whitelist_label': 'Whitelist (all others dropped)',
+    'ph_fw_ip': 'IP or CIDR, e.g. 10.0.0.0/8',
+    'hint_firewall': 'Global firewall for all takeover ports, applied before the access policy above (network-layer drop; the admin console is never affected). Blacklist mode: listed IPs are dropped, all others pass. Whitelist mode: listed IPs pass, all others are dropped. Type an IP or CIDR (e.g. 10.0.0.0/8) and click Add (Enter works); click x to remove, IPv4/IPv6. The two lists are kept separately - switching modes never mixes them. Note: in whitelist mode local tests are dropped too - add 127.0.0.1 to the list. Dropped visitors are written to the access log. Applies in about 5 seconds.',
+    'stat_admin_port': 'Admin port', 'stat_auth_port': 'Access port (line)', 'stat_next_rotate': 'Rotation countdown',
+    'stat_rotate_min': 'Auth validity (min)', 'stat_session_min': 'Session validity (min)',
+    'stat_ports': 'Takeover ports', 'stat_users': 'Users', 'stat_online_users': 'Users online', 'stat_gateway': 'Gateway', 'stat_redirector': 'Driver',
     'running': 'Running', 'stopped': 'Stopped', 'unknown': 'Unknown',
     'no_ports': 'No takeover ports yet', 'no_users': 'No regular users yet', 'no_acl': 'Add a takeover port first',
     'countdown': 'in %s', 'rotating': 'rotating...',
@@ -226,24 +394,34 @@ const I18N = {
     'title': 'PortFleet 管理后台',
     'login_title': 'PortFleet 管理登录',
     'account': '账号', 'password': '密码', 'login': '登录', 'logout': '退出',
+    'tab_status': '运行状态', 'tab_ports': '端口管理', 'tab_users': '用户管理', 'tab_fw': '防火墙管理',
     'sec_status': '运行状态', 'sec_ports': '接管端口（网站）', 'sec_users': '用户管理',
     'sec_acl': '用户可访问端口（ACL）', 'sec_pass': '修改我的密码', 'sec_adminport': '管理端口设置',
     'sec_auth_rot': '认证端口轮换周期', 'sec_auth_sess': '认证有效时长',
+    'chart_uv': '在线访客曲线图', 'chart_hits': '访问量曲线图', 'ax_uv': '在线人数（人）', 'ax_hits': '访问量（次）',
+    'pr_today': '今天', 'pr_yesterday': '昨天', 'pr_7': '近7日', 'pr_30': '近30日', 'pr_90': '近90日',
+    'dp_start': '已选择开始日期', 'dp_end': '已选择结束日期', 'dp_apply': '应用', 'no_data': '暂无数据',
     'col_name': '名称', 'col_listen': '对外端口', 'col_target': '目标地址', 'col_scheme': '协议',
     'col_user': '账号', 'col_role': '角色',
+    'col_policy': '策略', 'auth_required': '需登录', 'auth_off': '免登录', 'scope_mode': '接管模式', 'mode_intranet': '本地模式', 'mode_lan': '局域网模式', 'mode_internet': '互联网模式',
+    'hint_policy': '访问策略（默认=需登录+互联网模式）。免登录=不跳登录页直接进站；接管模式三选一（递进包含）：本地模式=仅本机，局域网模式=本机+内网，互联网模式=全部来源；模式外的来源直接拒绝。',
     'ph_name': '名称', 'ph_port': '端口', 'ph_user': '账号', 'ph_pass': '密码',
     'ph_old': '原密码', 'ph_new': '新密码', 'ph_new2': '确认新密码',
     'ph_rotate': '轮换周期(分钟)', 'ph_session': '认证有效时长(分钟)',
     'role_user': '普通用户', 'role_admin': '管理员',
     'add': '添加', 'del': '删除', 'reset_pass': '重置密码',
-    'save_acl': '保存该用户权限', 'save_apply': '保存并热生效', 'modify': '修改',
+    'save_acl': '保存该用户权限', 'save_apply': '修改并生效', 'save_restart': '修改并重启', 'modify': '修改',
     'hint_ports': '添加后立即生效，无需重启；原网站无需任何改动。目标地址留空 = 自动取 http://127.0.0.1:对外端口',
     'hint_adminport': '修改后立即生效：浏览器将自动跳转新地址；若端口被占用会自动回滚并提示。',
     'hint_auth_rot': '认证页端口多久换一次（1-1440 分钟）。保存后立即生效。',
     'hint_auth_sess': '用户登录后多久需要重新登录（5-10080 分钟）。保存后立即生效。',
-    'stat_admin_port': '管理端口', 'stat_auth_port': '认证端口(轮换)', 'stat_next_rotate': '下次轮换',
-    'stat_rotate_min': '轮换周期(分钟)', 'stat_session_min': '有效时长(分钟)',
-    'stat_ports': '接管网站数', 'stat_users': '用户数', 'stat_online_users': '在线用户数', 'stat_gateway': '网关组件', 'stat_redirector': '截获组件',
+    'sec_firewall': '防火墙', 'fw_off': '关闭', 'fw_blacklist': '黑名单模式', 'fw_whitelist': '白名单模式',
+    'fw_blacklist_label': '黑名单（名单内拒绝访问）', 'fw_whitelist_label': '白名单（名单外拒绝）',
+    'ph_fw_ip': 'IP 或网段，如 10.0.0.0/8',
+    'hint_firewall': '全局防火墙，作用于全部接管端口，先于上方访问策略生效（网络层拦截，管理端口不受影响）。黑名单模式：名单内 IP 拒绝访问，其他一律放行；白名单模式：名单内 IP 放行，其他一律拒绝。输入 IP 或网段（如 10.0.0.0/8）后点添加（回车也行），点 \\u2715 移除，支持 IPv4/IPv6；黑白两份名单分别保管，切换模式互不影响。注意：白名单模式下本机测试也会被拒，记得把 127.0.0.1 加进名单。被拒访客会记录在访问日志。约 5 秒热生效。',
+    'stat_admin_port': '管理端口', 'stat_auth_port': '访问端口（线路）', 'stat_next_rotate': '端口轮换倒计时',
+    'stat_rotate_min': '认证有效期（分钟）', 'stat_session_min': '会话有效期（分钟）',
+    'stat_ports': '接管端口数', 'stat_users': '用户总数', 'stat_online_users': '在线用户数', 'stat_gateway': '网关组件', 'stat_redirector': '驱动组件',
     'running': '运行中', 'stopped': '未运行', 'unknown': '未知',
     'no_ports': '暂无接管端口', 'no_users': '暂无普通用户', 'no_acl': '先添加接管端口',
     'countdown': '%s 后', 'rotating': '轮换中…',
@@ -280,6 +458,10 @@ function applyLang(lang) {
   // 语言切换只显示"目标语言"：中文模式显示 English，英文模式显示 简体中文
   document.querySelectorAll('.langsw a').forEach(el => el.style.display = el.getAttribute('data-l') === LANG ? 'none' : '');
   document.querySelectorAll('.langsw span').forEach(el => el.style.display = 'none');
+  // 日期选择器里的固定文案
+  ['uv', 'hits'].forEach(p => {
+    const r = $('' + p + '-range'); if (r) r.textContent = dpText(p);
+  });
 }
 
 async function setLang(lang) {
@@ -312,6 +494,161 @@ function fmtLeft(s) {
   return h > 0 ? h + ':' + p(m) + ':' + p(sec) : p(m) + ':' + p(sec);
 }
 
+/* ===================== 页签 ===================== */
+function showTab(name) {
+  ['status', 'ports', 'users', 'fw'].forEach(n => {
+    const v = $('view-' + n); if (v) v.style.display = n === name ? '' : 'none';
+    const b = $('tab-' + n);
+    if (b) { if (n === name) b.className = 'on'; else b.className = ''; }
+  });
+  window._tab = name;
+}
+
+/* ===================== 日期选段 ===================== */
+function iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function iso2txt(s) { return s ? s.replace(/-/g, '/') : '-'; }
+function addDays(s, n) { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + n); return iso(d); }
+
+const DP = { uv: null, hits: null };
+function dpInit(p) {
+  const today = iso(new Date());
+  DP[p] = { start: today, end: today, view: today.slice(0, 7) + '-01', preset: 'today', data: null, phase: 0 };
+}
+function dpText(p) { const d = DP[p]; return d ? iso2txt(d.start) + ' ~ ' + iso2txt(d.end) : '-'; }
+
+function dpPreset(p, k) {
+  const d = DP[p], today = iso(new Date());
+  let s = today, e = today;
+  if (k === 'yesterday') { s = e = addDays(today, -1); }
+  else if (typeof k === 'number') { s = addDays(today, -(k - 1)); e = today; }
+  d.start = s; d.end = e; d.preset = String(k); d.phase = 0;
+  dpSyncPills(p); dpApply(p);
+}
+function dpSyncPills(p) {
+  const d = DP[p];
+  ['today', 'yesterday', '7', '30', '90'].forEach(k => {
+    const el = $('' + p + '-pr-' + k);
+    if (el) { if (String(d.preset) === k) el.className = 'pill on'; else el.className = 'pill'; }
+  });
+}
+function dpToggle(p) {
+  const pop = $('' + p + '-pop');
+  const open = pop && pop.style.display !== 'none';
+  dpCloseAll();
+  if (pop && !open) { pop.style.display = 'block'; dpRender(p); }
+}
+function dpCloseAll() { ['uv', 'hits'].forEach(p => { const el = $('' + p + '-pop'); if (el) el.style.display = 'none'; }); }
+function dpNav(p, dir) {
+  const d = DP[p];
+  const dt = new Date(d.view + 'T00:00:00');
+  dt.setMonth(dt.getMonth() + dir);
+  d.view = iso(dt).slice(0, 7) + '-01';
+  dpRender(p);
+}
+function dpPick(p, day, dim) {
+  if (dim) return;
+  const d = DP[p];
+  if (d.phase === 0) { d.start = day; d.end = day; d.phase = 1; }
+  else { if (day < d.start) { d.end = d.start; d.start = day; } else { d.end = day; } d.phase = 0; }
+  d.preset = '';
+  dpSyncPills(p); dpRender(p);
+}
+function dpApply(p) {
+  dpCloseAll();
+  const r = $('' + p + '-range'); if (r) r.textContent = dpText(p);
+  loadTraffic(p);
+}
+function dpMonthGrid(p, baseISO, elId) {
+  const d = DP[p];
+  const base = new Date(baseISO + 'T00:00:00');
+  const y = base.getFullYear(), m = base.getMonth();
+  const first = new Date(y, m, 1);
+  const lead = (first.getDay() + 6) % 7; // 周一起
+  const dim = new Date(y, m + 1, 0).getDate();
+  const prevDim = new Date(y, m, 0).getDate();
+  const cells = [];
+  for (let i = lead - 1; i >= 0; i--) cells.push({d: String(prevDim - i).padStart(2, '0'), dim: true});
+  for (let i = 1; i <= dim; i++) cells.push({d: String(i).padStart(2, '0'), dim: false, iso: y + '-' + String(m + 1).padStart(2, '0') + '-' + String(i).padStart(2, '0')});
+  while (cells.length % 7 !== 0) cells.push({d: String(cells.length - lead - dim + 1).padStart(2, '0'), dim: true});
+  let h = '';
+  const wd = LANG === 'zh' ? ['一', '二', '三', '四', '五', '六', '日'] : ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+  wd.forEach(w => h += '<div class="wd">' + w + '</div>');
+  cells.forEach(c => {
+    let cls = 'dd';
+    if (c.dim) cls += ' dim';
+    else {
+      if (c.iso === d.start || c.iso === d.end) cls += ' end';
+      else if (c.iso > d.start && c.iso < d.end) cls += ' inr';
+    }
+    h += '<div class="' + cls + '" onclick="dpPick(\'' + p + '\',\'' + (c.iso || '') + '\',' + (c.dim ? 'true' : 'false') + ')">' + c.d + '</div>';
+  });
+  const el = $(elId); if (el) el.innerHTML = h;
+}
+function dpRender(p) {
+  const d = DP[p];
+  const b = new Date(d.view + 'T00:00:00');
+  const m1 = d.view.slice(0, 7).replace('-', '/');
+  const b2 = new Date(b.getFullYear(), b.getMonth() + 1, 1);
+  const m2 = b2.getFullYear() + '/' + String(b2.getMonth() + 1).padStart(2, '0');
+  const e1 = $('' + p + '-m1'); if (e1) e1.textContent = m1;
+  const e2 = $('' + p + '-m2'); if (e2) e2.textContent = m2;
+  dpMonthGrid(p, d.view, '' + p + '-g1');
+  dpMonthGrid(p, iso(b2), '' + p + '-g2');
+  const s1 = $('' + p + '-s1'); if (s1) s1.textContent = iso2txt(d.start);
+  const s2 = $('' + p + '-s2'); if (s2) s2.textContent = iso2txt(d.end);
+  const r = $('' + p + '-range'); if (r) r.textContent = dpText(p);
+}
+
+/* ===================== 曲线图 ===================== */
+function drawChart(p) {
+  const d = DP[p]; if (!d) return;
+  const el = $(p + '-chart'); if (!el) return;
+  const days = (d.data && d.data.days) || [];
+  const hourMode = !!(d.data && d.data.granularity === 'hour');
+  const vals = (d.data && (p === 'uv' ? d.data.uv : d.data.hits)) || [];
+  const W = 720, H = 262, L = 56, R = 16, T = 22, B = 36;
+  const iw = W - L - R, ih = H - T - B;
+  const n = days.length;
+  const max = Math.max(1, ...vals);
+  const ticks = 4;
+  let g = '';
+  for (let i = 0; i <= ticks; i++) {
+    const v = Math.round(max * i / ticks), y = T + ih - ih * i / ticks;
+    g += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" stroke="#e5e7eb"/>';
+    g += '<text x="' + (L - 8) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="#6b7280">' + v + '</text>';
+  }
+  if (!n) {
+    g += '<text x="' + (W / 2) + '" y="' + (H / 2) + '" text-anchor="middle" font-size="13" fill="#9ca3af">' + t('no_data') + '</text>';
+    el.innerHTML = '<svg class="chart-svg" viewBox="0 0 ' + W + ' ' + H + '">' + g + '</svg>';
+    return;
+  }
+  const X = i => n === 1 ? L + iw / 2 : L + iw * i / (n - 1);
+  const Y = v => T + ih - ih * (v / max);
+  const pts = vals.map((v, i) => X(i) + ',' + Y(v)).join(' ');
+  g += '<polyline points="' + pts + '" fill="none" stroke="#1d4ed8" stroke-width="2.2"/>';
+  const showLab = n <= 31;
+  const step = Math.max(1, Math.ceil(n / 12));
+  vals.forEach((v, i) => {
+    g += '<circle cx="' + X(i) + '" cy="' + Y(v) + '" r="3.2" fill="#1d4ed8"/>';
+    if (showLab && (!hourMode || i % 2 === 0 || i === n - 1)) g += '<text x="' + X(i) + '" y="' + (Y(v) - 9) + '" text-anchor="middle" font-size="10" fill="#334155">' + v + '</text>';
+    if (i % step === 0 || i === n - 1) {
+      const lb = hourMode ? (days[i] || '') : (days[i] || '').slice(5).replace('-', '/');
+      g += '<text x="' + X(i) + '" y="' + (T + ih + 18) + '" text-anchor="middle" font-size="10.5" fill="#6b7280">' + lb + '</text>';
+    }
+  });
+  el.innerHTML = '<svg class="chart-svg" viewBox="0 0 ' + W + ' ' + H + '">' + g + '</svg>';
+}
+
+async function loadTraffic(p) {
+  const d = DP[p]; if (!d) return;
+  let r;
+  try { r = await api('/api/admin/traffic?start=' + d.start + '&end=' + d.end); }
+  catch (e) { return; }
+  if (r && r.ok && Array.isArray(r.days)) d.data = r;
+  drawChart(p);
+}
+
+/* ===================== 登录/更新 ===================== */
 async function adminLogin() {
   const r = await api('/api/admin/login', {username: $('li-user').value, password: $('li-pass').value});
   if (r.ok) { $('login-mask').style.display = 'none'; loadAll(); }
@@ -347,6 +684,7 @@ async function doUpdate() {
   if (r.ok) setTimeout(() => location.reload(), 5000);
 }
 
+/* ===================== 状态/端口/用户 ===================== */
 async function loadAll() {
   const s = await api('/api/admin/state');
   if (!s.ok) { $('login-mask').style.display = 'flex'; return; }
@@ -355,6 +693,12 @@ async function loadAll() {
   $('cfg-admin-port').value = s.admin_port;
   $('cfg-rotate').value = s.auth_rotate_minutes;
   $('cfg-session').value = s.session_minutes;
+  const fw = s.firewall || {};
+  _fw.mode = fw.mode || 'off';
+  _fw.blacklist = fw.blacklist || [];
+  _fw.whitelist = fw.whitelist || [];
+  $('fw-mode').value = _fw.mode;
+  fwRender('black'); fwRender('white');
   window._nextRotateTs = s.auth_next_rotate_ts || 0;
   const cnt = window._nextRotateTs > 0 ? '<span id="next-cnt"></span>' : '';
   const card = ([k, v]) => `<div class="item"><div class="k">${k}</div><div class="v">${v}</div></div>`;
@@ -375,8 +719,9 @@ async function loadAll() {
 
   $('ports-list').innerHTML = s.ports.map((p, i) => `
     <tr><td>${p.name || '-'}</td><td>${p.listen}</td><td>${p.target || ('auto http://127.0.0.1:' + p.listen)}</td><td>${(p.scheme || 'http').toUpperCase()}</td>
+    <td class="muted">${policyText(p)}</td>
     <td><span class="del" onclick="delPort(${i})">${t('del')}</span></td></tr>`).join('') ||
-    `<tr><td colspan="5" style="color:#64748b">${t('no_ports')}</td></tr>`;
+    `<tr><td colspan="6" style="color:#64748b">${t('no_ports')}</td></tr>`;
 
   $('users-list').innerHTML = s.users.map(u => `
     <tr><td>${u.username}${u.online ? ' <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#22c55e;vertical-align:1px"></span>' : ' <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#ef4444;vertical-align:1px"></span>'}</td><td>${u.is_admin ? t('role_admin') : t('role_user')}</td>
@@ -388,6 +733,13 @@ async function loadAll() {
   window._acl = s.acl || {};
   renderAcl();
   tickCountdown();
+  // 曲线图：初始化日期选段并拉数
+  ['uv', 'hits'].forEach(p => {
+    if (!DP[p]) dpInit(p);
+    dpSyncPills(p);
+    const r = $('' + p + '-range'); if (r) r.textContent = dpText(p);
+    loadTraffic(p);
+  });
 }
 
 function renderAcl() {
@@ -422,13 +774,29 @@ async function saveAcl() {
   toast(r.ok ? t('toast_acl_saved') : (r.error || t('toast_save_fail')), !r.ok);
 }
 
+function policyText(p) {
+  const sc = p.scope || {};
+  // 接管模式三选一（递进包含：本地模式≤局域网模式≤互联网模式）；旧配置取覆盖到的最大档
+  const mode = sc.wan === 'takeover' ? 'mode_internet' : (sc.lan === 'takeover' ? 'mode_lan' : 'mode_intranet');
+  return (p.auth === 'off' ? t('auth_off') : t('auth_required')) + ' · ' + t(mode);
+}
+
+// 接管模式预设（单选）：模式外的来源=禁止（直接拒绝）
+const SCOPE_MODES = {
+  intranet: {local: 'takeover', lan: 'deny', wan: 'deny'},
+  lan: {local: 'takeover', lan: 'takeover', wan: 'deny'},
+  internet: {local: 'takeover', lan: 'takeover', wan: 'takeover'}
+};
+
 async function addPort() {
   const r = await api('/api/admin/ports', {
     action: 'add',
     name: $('p-name').value,
     listen: parseInt($('p-listen').value),
     target: $('p-target').value,
-    scheme: $('p-scheme').value
+    scheme: $('p-scheme').value,
+    auth: $('p-auth').value,
+    scope: SCOPE_MODES[$('p-scope-mode').value]
   });
   if (r.ok) { toast(t('toast_added')); loadAll(); } else toast(r.error || t('toast_add_fail'), true);
 }
@@ -501,6 +869,46 @@ async function saveAuthCfg(kind) {
   const r = await api('/api/admin/config', body);
   toast(r.ok ? t('toast_saved') : (r.error || t('toast_save_fail')), !r.ok);
   if (r.ok) loadAll();
+}
+
+const _fw = {mode: 'off', blacklist: [], whitelist: []};
+// UI 层 which 用 black/white，数据键是 blacklist/whitelist——必须映射
+// （2026-12-11 管理页整页失效事故根因：_fw[which].map 读 undefined 直接崩掉整个 loadAll）
+function fwKey(which) { return which === 'black' ? 'blacklist' : 'whitelist'; }
+
+function fwRender(which) {
+  $('fw-chips-' + which).innerHTML = _fw[fwKey(which)].map((ip, i) =>
+    '<span class="fw-chip">' + ip + ' <i onclick="fwRemove(\'' + which + '\',' + i + ')">&#10005;</i></span>').join('');
+}
+
+async function fwSave(msg) {
+  const r = await api('/api/admin/firewall', {mode: _fw.mode, blacklist: _fw.blacklist, whitelist: _fw.whitelist});
+  toast(r.ok ? (msg || t('toast_saved')) : (r.error || t('toast_save_fail')), !r.ok);
+  if (!r.ok) loadAll();
+}
+
+function fwAdd(which) {
+  const inp = $('fw-in-' + which);
+  const parts = inp.value.split(/[\s,;，；]+/).filter(Boolean);
+  let added = 0;
+  for (const p of parts) {
+    if (!_fw[fwKey(which)].includes(p)) { _fw[fwKey(which)].push(p); added++; }
+  }
+  inp.value = '';
+  if (!added) return;
+  fwRender(which);
+  fwSave(t('toast_added'));
+}
+
+function fwRemove(which, i) {
+  _fw[fwKey(which)].splice(i, 1);
+  fwRender(which);
+  fwSave(t('toast_deleted'));
+}
+
+function fwSetMode() {
+  _fw.mode = $('fw-mode').value;
+  fwSave(t('toast_saved'));
 }
 
 applyLang(LANG);

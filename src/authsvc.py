@@ -3,6 +3,8 @@
 import os, sys, json, time, socket, threading, secrets, sqlite3, hashlib
 from flask import Flask, request, render_template, redirect, make_response, jsonify
 from waitress import create_server
+# 共享会话闸门（launcher 同进程先 import admin，无环）：先入为主规则统一在 create_session
+from admin import create_session, _real_client_ip, clear_all_sessions, T
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if getattr(sys, 'frozen', False):
@@ -11,7 +13,22 @@ CONFIG_PATH = os.path.join(BASE_DIR, 'config.json')
 DB_PATH = os.path.join(BASE_DIR, 'gateway.db')
 PAGES_DIR = os.path.join(BASE_DIR, 'pages')
 AUTH_STATE_PATH = os.path.join(BASE_DIR, 'auth_state.json')
-VERSION = '1.0.0.0'
+VERSION = '1.1.0.0'
+
+LOG_TAG = 'auth'
+LOG_DIR = os.path.join(os.path.dirname(sys.executable) if getattr(sys, 'frozen', False)
+                       else os.path.dirname(os.path.abspath(__file__)), 'logs')
+
+
+def _log(msg):
+    """日志直写 logs/auth.log（绕开 stdout 缓冲/重定向，崩溃不丢行）"""
+    line = '%s [%s] %s' % (time.strftime('%Y-%m-%d %H:%M:%S'), LOG_TAG, msg)
+    try:
+        os.makedirs(LOG_DIR, exist_ok=True)
+        with open(os.path.join(LOG_DIR, 'auth.log'), 'a', encoding='utf-8', errors='replace') as f:
+            f.write(line + '\n')
+    except Exception:
+        pass
 
 app = Flask(__name__, template_folder=PAGES_DIR)
 
@@ -116,23 +133,22 @@ def do_login():
     row = conn.execute('SELECT * FROM users WHERE username=?', (username,)).fetchone()
     if not row or not verify_password(row['password_hash'], password):
         conn.close()
-        return redirect('/?next=%s&error=%s' % (nxt, '账号或密码错误'))
+        return redirect('/?next=%s&error=%s' % (nxt, T('账号或密码错误', 'Incorrect account or password.')))
     if row['username'] == 'admin':
         # 仅默认管理员账号 admin 不作为网站访问账号（2026-12-08 杨总确认语义：不是所有管理员）
         conn.close()
-        return redirect('/?next=%s&error=%s' % (nxt, '默认管理员账号不能作为网站访问账号'))
-    token = secrets.token_hex(32)
-    now = int(time.time())
+        return redirect('/?next=%s&error=%s' % (nxt, T('默认管理员账号不能作为网站访问账号', 'The default admin account cannot be used as a website sign-in account.')))
     cfg2 = load_config()
-    secs = int(cfg2['session_minutes']) * 60 if cfg2.get('session_minutes') is not None \
-        else int(cfg2.get('session_hours', 4)) * 3600
-    conn.execute('INSERT INTO sessions (token,username,scope,expires_at,created_at) VALUES (?,?,?,?,?)',
-                 (token, username, 'gateway', now + secs, now))
-    conn.commit()
+    token, secs, err = create_session(conn, username, 'gateway',
+                                      client_ip=_real_client_ip(request),
+                                      user_agent=request.headers.get('User-Agent') or '')
     conn.close()
+    if err:
+        return redirect('/?next=%s&error=%s' % (nxt, err))
     resp = redirect(nxt)
+    # 会话 cookie（不设 Max-Age/Expires）：关浏览器即失效（2026-12-11 杨总规则）
     resp.set_cookie(cfg2.get('cookie_name', 'portfleet_token'), token,
-                    max_age=secs, httponly=True, samesite='Lax', path='/')
+                    httponly=True, samesite='Lax', path='/')
     return resp
 
 
@@ -144,16 +160,16 @@ def do_change():
     new_password2 = request.form.get('new_password2') or ''
     msg = ''
     if len(new_password) < 4:
-        msg = '新密码至少 4 位'
+        msg = T('新密码至少 4 位', 'New password must be at least 4 characters.')
     elif new_password != new_password2:
-        msg = '两次输入的新密码不一致'
+        msg = T('两次输入的新密码不一致', 'The two new passwords do not match.')
     elif new_password == old_password:
-        msg = '新密码不能与原密码相同'
+        msg = T('新密码不能与原密码相同', 'New password must be different from the current one.')
     else:
         conn = _db()
         row = conn.execute('SELECT * FROM users WHERE username=?', (username,)).fetchone()
         if not row or not verify_password(row['password_hash'], old_password):
-            msg = '用户名或原密码错误'
+            msg = T('用户名或原密码错误', 'Incorrect account or current password.')
         else:
             conn.execute('UPDATE users SET password_hash=?, must_change_password=0 WHERE username=?',
                          (hash_password(new_password), username))
@@ -161,7 +177,7 @@ def do_change():
             conn.commit()
             conn.close()
             return render('login.html', NEXT='/', LOGIN_ERROR='', LANG=load_config().get('ui_lang', 'en'),
-                          CHANGE_ERROR='OK：密码修改成功，请重新登录', VERSION=VERSION)
+                          CHANGE_ERROR=T('OK：密码修改成功，请重新登录', 'OK: password changed. Please sign in again.'), VERSION=VERSION)
         conn.close()
     return redirect('/?change_error=%s' % msg)
 
@@ -210,7 +226,7 @@ def rotate():
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump({'port': port, 'next_rotate': nxt, 'version': VERSION}, f)
         os.replace(tmp, AUTH_STATE_PATH)
-        print('[auth] auth port switched ->', port)
+        _log('auth port switched -> %d' % port)
         _rotate_timer = threading.Timer(load_config().get('auth_rotate_minutes', 30) * 60, rotate)
         _rotate_timer.daemon = True
         _rotate_timer.start()
@@ -272,6 +288,14 @@ def _retire(server):
 
 
 def run_auth():
+    _log('auth service started v%s' % VERSION)
+    try:
+        db = _db()
+        _n = clear_all_sessions(db)
+        db.close()
+        _log('service boot: %d active session(s) cleared (restart requires re-login)' % _n)
+    except Exception:
+        pass
     rotate()
 
 if __name__ == '__main__':

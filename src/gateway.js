@@ -7,7 +7,19 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const net = require('net');
+const tls = require('tls');
 const httpProxy = require('http-proxy');
+
+// 日志统一带时间戳（YYYY-MM-DD HH:MM:SS 本地时间，与 Python 侧格式一致）
+{
+  const pad = n => String(n).padStart(2, '0');
+  const ts = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  };
+  const _clog = console.log.bind(console);
+  console.log = (...a) => _clog(ts(), ...a);
+}
 
 // 基准目录：bun 编译会把构建时源码目录烤进 __dirname（客户机上该路径不存在），
 // v1.0.0.0 客户"一加规则就死"根因即此：编译网关读不到 exe 旁配置，一个接管口都没建。
@@ -58,19 +70,47 @@ function probeOnce(host, port, cb) {
     s.once('timeout', () => finish(false));
     s.once('error', () => finish(false));
 }
-function gwCreateConnection(options) {
-    const opt = Object.assign({}, options, { localPort: allocGwSrcPort() });
-    const sock = net.createConnection(opt);
-    sock.once('close', () => releaseGwSrcPort(opt.localPort));
+// 回连源口绑定只做最外层注入；TLS 一律交 tls 层（握手/SNI）。
+// 2026-12-10 修复病灶：原 gwAgentHttps.createConnection 也覆盖成裸 net.createConnection，
+// TLS 握手整个不发生 = 纯 HTTP 打对端 TLS 口（ECONNRESET -> 502 Bad gateway / socket hang up）。
+// 回源证书校验关掉 = 反代行业惯例（nginx proxy_ssl_verify 默认 off）：回源腿是网关->原站的
+// 本机/内网腿，原站自签常见，"原站零改动零配置"优先；访问控制由认证层管。
+function bindGwSrc(sock, port) {
+    sock.once('close', () => releaseGwSrcPort(port));
     sock.once('error', (e) => {
-        if (e && (e.code === 'EADDRINUSE' || e.code === 'EADDRNOTAVAIL')) releaseGwSrcPort(opt.localPort);
+        if (e && (e.code === 'EADDRINUSE' || e.code === 'EADDRNOTAVAIL')) releaseGwSrcPort(port);
     });
     return sock;
+}
+function gwCreateConnection(options) {
+    const port = allocGwSrcPort();
+    return bindGwSrc(net.createConnection(Object.assign({}, options, { localPort: port })), port);
+}
+function gwCreateTlsConnection(options) {
+    const port = allocGwSrcPort();
+    // rejectUnauthorized:false 必须放最后强行覆盖（放前面会被 agent 传入的校验开关盖掉）
+    const opt = Object.assign({}, options, { localPort: port, rejectUnauthorized: false });
+    // SNI：bun 的 tls.connect 不像 Node 自动从 host 推 servername（考场实测 sni=None），
+    // 真 https 客户端对域名目标必带 SNI（SNI 虚主机不带就握手失败/发错证），照 Node 语义显式补
+    const host = opt.hostname || opt.host;
+    if (!opt.servername && host && !net.isIP(String(host))) opt.servername = String(host);
+    return bindGwSrc(tls.connect(opt), port);
 }
 const gwAgentHttp = new http.Agent({ keepAlive: true });
 gwAgentHttp.createConnection = gwCreateConnection;
 const gwAgentHttps = new https.Agent({ keepAlive: true });
-gwAgentHttps.createConnection = gwCreateConnection;
+gwAgentHttps.createConnection = gwCreateTlsConnection;
+// 回源 Host 规则（2026-12-10 换回反代标准做法——LocalReverse/nginx proxy_set_header Host 同款）：
+// 显式 target -> Host=目标站域名[:非默认端口]（requests 标准件同款：默认端口不带端口）。此前
+// 一律把浏览器 Host 原样透传（f97f4bc 修 IIS 400 的点修被泛化），撞按域名分站的大站=403/空白响应。
+// auto 接管（target 留空）-> 返回 null 保持浏览器 Host 原样（IIS 主机名/IP 绑定认的就是浏览器
+// Host，"原站零改动"承诺的一部分，f97f4bc 修复不回归）。
+function upstreamHostHeader(rule, target) {
+    if (!(rule.target || '').trim()) return null;
+    const port = String(target.port || '');
+    const defPort = (target.protocol === 'https:') ? '443' : '80';
+    return (port && port !== defPort) ? (target.host + ':' + port) : String(target.host);
+}
 function gwAgentFor(protocol) { return protocol === 'https:' ? gwAgentHttps : gwAgentHttp; }
 
 function readJson(p, dft) {
@@ -117,6 +157,9 @@ function adminPost(pathname, body) {
 }
 
 async function checkAuth(req, port) {
+    // 每端口认证开关：auth:off = 免登录直通（流量仍走网关，保 HTTPS/代理/日志）；三个调用点统一生效
+    const pe = (config && config.gateway_ports || []).find((x) => String(x.listen) === String(port));
+    if (pe && pe.auth === 'off') return { username: '' };
     const token = cookieToken(req);
     if (!token) return null;
     const a = await adminPost('/api/gw-auth', { token });
@@ -158,15 +201,156 @@ function targetOf(entry, localAddress) {
     }
 }
 
+// ---- 影子口自愈（2026-12-10 死口修复）----
+// 旧病灶：影子口被残留进程/出站临时端口占住 → listen EADDRINUSE 只打日志空等，
+// 而截获层探活 connect 恰被占主应答 = 误判存活永不重摇，死口固化，客户只能手动删加端口救济。
+// 修法：绑定失败即向截获层下放换口请求（shadow_realloc_request.json），截获层立即重摇影子口；
+// 本进程 3s 轮询节流重试原口（瞬时占用可自愈），换口后经 fs.watch 秒级重听。
+const REALLOC_PATH = path.join(BASE_DIR, 'shadow_realloc_request.json');
+const reallocRequested = {};   // listen -> 已下放换口请求的影子口（防重复下放）
+const lastBindErrLog = {};     // listen -> 上次绑定错误日志时间（防刷屏）
+function logBindErr(listen) {
+    const now = Date.now();
+    if (lastBindErrLog[listen] && now - lastBindErrLog[listen] < 30000) return false;
+    lastBindErrLog[listen] = now;
+    return true;
+}
+function requestShadowRealloc(listen, shadow) {
+    const key = String(listen);
+    if (reallocRequested[key] === shadow) return;   // 同口已下放过，不重复
+    reallocRequested[key] = shadow;
+    let req = {};
+    try { req = JSON.parse(fs.readFileSync(REALLOC_PATH, 'utf-8')) || {}; } catch (e) {}
+    req[key] = { shadow: shadow, ts: Date.now() };
+    try {
+        const tmp = REALLOC_PATH + '.tmp';
+        fs.writeFileSync(tmp, JSON.stringify(req));
+        fs.renameSync(tmp, REALLOC_PATH);   // 原子替换，截获层不会读到半截文件
+        console.error('[gw] port', listen, 'shadow port', shadow, 'bind busy - requested re-allocation from interceptor');
+    } catch (e) { console.error('[gw] realloc request write failed:', e.message); }
+}
+function clearShadowRealloc(listen) {
+    delete reallocRequested[String(listen)];
+    let req = null;
+    try { req = JSON.parse(fs.readFileSync(REALLOC_PATH, 'utf-8')); } catch (e) { return; }
+    if (!req || req[String(listen)] === undefined) return;
+    delete req[String(listen)];
+    try {
+        const tmp = REALLOC_PATH + '.tmp';
+        fs.writeFileSync(tmp, JSON.stringify(req));
+        fs.renameSync(tmp, REALLOC_PATH);
+    } catch (e) {}
+}
+
+// ---------------- 用户访问日志（logs/access-YYYY-MM-DD.log，JSONL 一行一事件） ----------------
+// 记谁、何时、访问哪个接管端口、方法/路径/结果状态，以及真实客户端 IP（杨总口径：访客日志
+// 就记客户端 IP，服务器 IP 不记）：
+//   client_ip = 真实访客 IP：直连=socket 对端原样；经本机前置代理（宝塔 Nginx 等）转进来的
+//               取 X-Forwarded-For 首跳 / X-Real-Ip（见 realClientIp，仅信任回环代理头防冒充）
+//   xff / real_ip = 前置反代时链路里的原始头值（备查原样保留）
+// 心跳轮询不记（10s 一跳会刷屏）；登录事件由 admin.py 记 event:"login"，写同一文件同格式。
+// 单行一次 writeSync（O_APPEND）：与 Python 侧交替写不撕行。时间戳 UTC ISO。
+// 访问日志目录必须与 admin.py/launcher 同址，否则装机形态下日志劈成两个文件（2026-12-11 实测教训）：
+//   装机（bun 编译，gateway.exe 在 <root>\src）→ <root>\logs（admin.log/launcher.log/auth.log 同址）
+//   开发（bun run）→ src\logs（admin.py 开发态同址）
+const ACCESS_LOG_DIR = BASE_DIR === path.dirname(process.execPath)
+    ? path.join(path.dirname(process.execPath), '..', 'logs')
+    : path.join(BASE_DIR, 'logs');
+let accFd = null, accDay = '';
+function ipOnly(a) { return String(a || '').replace(/^::ffff:/, ''); }
+// 真实客户端 IP 口径（2026-12-11 杨总："访客日志要客户端 IP，不要服务器 IP"）：
+// 直连 = socket 对端原样；经本机前置代理（宝塔 Nginx 等）转进来的，对端只剩 127.0.0.1，
+// 取 X-Forwarded-For 首跳 / X-Real-Ip 顶上 client_ip。仅信任来自回环的代理头（外部直连
+// 伪造 XFF 不予采纳，防冒充）；xff/real_ip 字段保留原始头值备查。server_ip 已按杨总要求删除。
+function realClientIp(peer, xff, realIp) {
+    peer = ipOnly(peer);
+    if (!peer || peer === '127.0.0.1' || peer === '::1') {
+        const first = String(xff || '').split(',')[0].trim();
+        if (first) return first.replace(/^::ffff:/, '');
+        const ri = String(realIp || '').trim();
+        if (ri) return ri.replace(/^::ffff:/, '');
+    }
+    return peer;
+}
+
+// 访客内网/公网双 IP（2026-12-11 杨总："记录访客的内网ip和公网ip，两个同时存在"）。
+// 一条来访连接只带 NAT 后的那一个来源，另一个补齐：
+//   内网来源（RFC1918/回环/链路本地）→ lan_ip=来源；public_ip=出口公网 IP（config.public_egress_ip，
+//     同一 NAT 下内网访客共享一个出口，值为空时如实留空）
+//   公网来源 → public_ip=来源；lan_ip=''（访客自己的内网 IP 在他家路由器 NAT 后 + 浏览器打码，网络层不可见）
+function isPrivateIp(ip) {
+    ip = String(ip || '');
+    if (!ip) return false;
+    if (ip === '::1' || ip.startsWith('127.')) return true;
+    if (/^10\./.test(ip) || /^192\.168\./.test(ip)) return true;
+    const m172 = /^172\.(\d+)\./.exec(ip);
+    if (m172 && +m172[1] >= 16 && +m172[1] <= 31) return true;
+    if (ip.startsWith('169.254.')) return true;
+    const low = ip.toLowerCase();
+    if (/^fe[89ab]/.test(low) || /^f[cd]/.test(low)) return true;
+    return false;
+}
+function visitorLanPublic(clientIp) {
+    if (isPrivateIp(clientIp)) return { lan_ip: clientIp, public_ip: String((config && config.public_egress_ip) || '') };
+    return { lan_ip: '', public_ip: clientIp };
+}
+function accessLog(o) {
+    try {
+        const d0 = new Date();
+        const p2 = n => String(n).padStart(2, '0');
+        const day = `${d0.getFullYear()}-${p2(d0.getMonth() + 1)}-${p2(d0.getDate())}`;   // 按服务器本地天切文件（2026-12-11）
+        if (!accFd || day !== accDay) {
+            if (accFd) try { fs.closeSync(accFd); } catch (e) {}
+            fs.mkdirSync(ACCESS_LOG_DIR, { recursive: true });
+            accFd = fs.openSync(path.join(ACCESS_LOG_DIR, 'access-' + day + '.log'), 'a');
+            accDay = day;
+        }
+        const off = -d0.getTimezoneOffset();
+        const sign = off >= 0 ? '+' : '-';
+        const oh = Math.floor(Math.abs(off) / 60), om = Math.abs(off) % 60;
+        const ts = `UTC${sign}${oh}${om ? ':' + om : ''} ${day} ${p2(d0.getHours())}:${p2(d0.getMinutes())}:${p2(d0.getSeconds())}`;   // 时区符号+时间（2026-12-12 杨总定格式）
+        const { ts: _drop, ...rest } = o;
+        fs.writeSync(accFd, JSON.stringify({ ts, ...rest }) + '\n');   // ts 首键（2026-12-12 杨总：时间放日志记录最前面）
+    } catch (e) {}
+}
+
 function startListener(entry) {
     const listen = entry.listen;
     const shadow = shadowMap[String(listen)];
-    if (!shadow) { console.error('[gw] port', listen, 'no shadow port mapping yet (waiting for interceptor allocation), retrying'); return; }
+    if (!shadow) {
+        if (logBindErr(String(listen))) console.error('[gw] port', listen, 'no shadow port mapping yet (waiting for interceptor allocation), retrying');
+        return;
+    }
     const isTls = (entry.scheme === 'https');
 
     const handler = async (req, res) => {
         // 页面心跳端点（注入脚本调用）：不回源，管在线状态与“关页即断”
         const purl = (req.url || '').split('?')[0];
+        // 用户访问日志：finish/close 统一记一行（200/302/401/断连全覆盖）；心跳不记
+        // IP 全字段入口就地捕获：socket 收摊后 remoteAddress 会丢（close 先于 finish 触发时记成空串，
+        // 浏览器 keep-alive 才碰巧有值）——2026-12-11 杨总"不能正确捕获用户 ip"病灶
+        const logIp = { client_ip: ipOnly(req.socket.remoteAddress) };
+        let logUser = '';
+        if (purl !== '/__portfleet_hb' && purl !== '/__portfleet_hb.js') {
+            let logDone = false;
+            const doLog = () => {
+                if (logDone) return;
+                logDone = true;
+                const xff = req.headers['x-forwarded-for'] || '';
+                const realIp = req.headers['x-real-ip'] || '';
+                const cip = realClientIp(logIp.client_ip, xff, realIp);
+                accessLog({
+                    event: 'access', user: logUser || 'anonymous', port: Number(listen),
+                    method: req.method, path: req.url, status: res.statusCode, authed: !!logUser,
+                    client_ip: cip,
+                    ...visitorLanPublic(cip),
+                    xff, real_ip: realIp,
+                    host: req.headers.host || '', ua: String(req.headers['user-agent'] || '').slice(0, 160),
+                });
+            };
+            res.on('finish', doLog);
+            res.on('close', doLog);
+        }
         // 心跳脚本文件（CSP script-src 'self' 放行的下发通道）
         if (req.method === 'GET' && purl === '/__portfleet_hb.js') {
             res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -189,7 +373,7 @@ function startListener(entry) {
                     res.end(JSON.stringify({ auth: ap ? ('http://' + h + ':' + ap + '/') : '' }));
                     return;
                 }
-                if (a && !a.denied && d.page_id) {
+                if (a && !a.denied && a.username && d.page_id) {
                     const r = await adminPost(d.close ? '/api/gw-page-close' : '/api/gw-heartbeat',
                         { username: a.username, page_id: String(d.page_id).slice(0, 64) });
                     if (d.close && r && r.disconnected) console.log('[gw] user', a.username, 'all tabs closed, session terminated');
@@ -220,6 +404,7 @@ function startListener(entry) {
         const host = req.headers.host || ('127.0.0.1:' + listen);
         const nextUrl = (isTls ? 'https' : 'http') + '://' + host + req.url;
         const auth = await checkAuth(req, listen);
+        logUser = (auth && auth.username) || '';
         if (!auth) { redirectToAuth(res, req.headers.host, listen, nextUrl); return; }
         if (auth.denied) {
             const ap = authPort();
@@ -227,10 +412,12 @@ function startListener(entry) {
             res.end();
             return;
         }
-        req.headers['x-gateway-user'] = auth.username;
+        if (auth.username) req.headers['x-gateway-user'] = auth.username;   // 免登录端口不注入身份头
         // zstd 我方不解码，摘掉它让原站用 gzip/deflate/br 应答，保证 HTML 可解码注入心跳
         if (req.headers['accept-encoding']) req.headers['accept-encoding'] = 'gzip, deflate, br';
-        proxy.web(req, res, { target: target.protocol + '//' + target.host + ':' + target.port, agent: gwAgentFor(target.protocol) });
+        const hh = upstreamHostHeader(entry, target);
+        proxy.web(req, res, { target: target.protocol + '//' + target.host + ':' + target.port,
+            agent: gwAgentFor(target.protocol), ...(hh ? { headers: { host: hh } } : {}) });
     };
 
     let server;
@@ -247,6 +434,8 @@ function startListener(entry) {
     }
 
     server.on('upgrade', async (req, socket, head) => {
+        // IP 全字段入口就地捕获（await 期间 socket 收摊会丢 remoteAddress，同 http 病灶）
+        const wsIp = { client_ip: ipOnly(req.socket.remoteAddress) };
         let target = targetOf(entry, req.socket.localAddress);
         // auto 目标（target 留空）且未回退：先探通不通，不通则换 127.0.0.1（原站只监听 127.0.0.1 的场景）
         if (!(entry.target || '').trim()) {
@@ -262,13 +451,41 @@ function startListener(entry) {
             }
         }
         const auth = await checkAuth(req, listen);
-        if (!auth || auth.denied) { socket.destroy(); return; }
-        req.headers['x-gateway-user'] = auth.username;
-        proxy.ws(req, socket, head, { target: target.protocol + '//' + target.host + ':' + target.port, agent: gwAgentFor(target.protocol) });
+        const wsOk = !!(auth && !auth.denied);
+        // WS 升级同样记访问日志（101=已放行，403=未认证/越权被断）
+        const wsXff = req.headers['x-forwarded-for'] || '';
+        const wsReal = req.headers['x-real-ip'] || '';
+        const wsCip = realClientIp(wsIp.client_ip, wsXff, wsReal);
+        accessLog({
+            event: 'ws', user: (auth && auth.username) || 'anonymous', port: Number(listen),
+            method: req.method, path: req.url, status: wsOk ? 101 : 403, authed: wsOk,
+            client_ip: wsCip,
+            ...visitorLanPublic(wsCip),
+            xff: wsXff, real_ip: wsReal,
+            host: req.headers.host || '', ua: String(req.headers['user-agent'] || '').slice(0, 160),
+        });
+        if (!wsOk) { socket.destroy(); return; }
+        if (auth.username) req.headers['x-gateway-user'] = auth.username;   // 免登录端口不注入身份头
+        const hh = upstreamHostHeader(entry, target);
+        proxy.ws(req, socket, head, { target: target.protocol + '//' + target.host + ':' + target.port,
+            agent: gwAgentFor(target.protocol), ...(hh ? { headers: { host: hh } } : {}) });
     });
 
-    server.on('error', (e) => console.error('[gw] listen error', listen, e.message));
-    server.listen(shadow, '0.0.0.0', () => console.log('[gw] managed port', listen, '-> shadow port', shadow, isTls ? '(HTTPS)' : ''));
+    server.on('error', (e) => {
+        // 绑定失败必须从 listeners 摘除：否则 applyConfig 视作已建好永不重试（死口固化的另一半）
+        if (listeners[String(listen)] === server) delete listeners[String(listen)];
+        if (e.code === 'EADDRINUSE') {
+            requestShadowRealloc(listen, shadow);   // 占主不放口 → 请截获层重摇
+            if (logBindErr(String(listen))) console.error('[gw] listen error', listen, 'shadow port', shadow, 'busy - retrying');
+        } else if (logBindErr(String(listen))) {
+            console.error('[gw] listen error', listen, e.message);
+        }
+    });
+    server.listen(shadow, '0.0.0.0', () => {
+        clearShadowRealloc(listen);
+        delete lastBindErrLog[String(listen)];
+        console.log('[gw] managed port', listen, '-> shadow port', shadow, isTls ? '(HTTPS)' : '');
+    });
     listeners[String(listen)] = server;
 }
 
@@ -406,4 +623,4 @@ setInterval(applyConfig, 3000);
 
 applyConfig();
 console.log('[gw] base dir', BASE_DIR, '| config', CONFIG_PATH, fs.existsSync(CONFIG_PATH) ? 'OK' : 'MISSING');
-console.log('[gw] PortFleet auth gateway started v1.0.0.0');
+console.log('[gw] PortFleet auth gateway started v1.1.0.0');

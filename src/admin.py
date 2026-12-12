@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
 """PortFleet admin.py - 管理后台(固定端口) + 认证API + SQLite"""
 import os, sys, json, sqlite3, hashlib, secrets, time, threading, socket
+import datetime
+import ipaddress
 from functools import wraps
 from flask import Flask, request, render_template, redirect, make_response, jsonify, g
+from accesslog import write_event, lan_public, is_private_ip as _is_private_ip
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if getattr(sys, 'frozen', False):
@@ -12,7 +15,147 @@ DB_PATH = os.path.join(BASE_DIR, 'gateway.db')
 PAGES_DIR = os.path.join(BASE_DIR, 'pages')
 AUTH_STATE_PATH = os.path.join(BASE_DIR, 'auth_state.json')
 ADMIN_STATE_PATH = os.path.join(BASE_DIR, 'admin_port_state.json')
-VERSION = '1.0.0.0'
+VERSION = '1.1.0.0'
+
+LOG_TAG = 'admin'
+LOG_DIR = os.path.join(os.path.dirname(sys.executable) if getattr(sys, 'frozen', False)
+                       else os.path.dirname(os.path.abspath(__file__)), 'logs')
+
+
+def _log(msg):
+    """日志直写 logs/admin.log（绕开 stdout 缓冲/重定向，崩溃不丢行）"""
+    line = '%s [%s] %s' % (time.strftime('%Y-%m-%d %H:%M:%S'), LOG_TAG, msg)
+    try:
+        os.makedirs(LOG_DIR, exist_ok=True)
+        with open(os.path.join(LOG_DIR, 'admin.log'), 'a', encoding='utf-8', errors='replace') as f:
+            f.write(line + '\n')
+    except Exception:
+        pass
+
+
+def _ip(a):
+    return (a or '').replace('::ffff:', '')
+
+
+def _real_client_ip(req):
+    # 真实客户端 IP 口径（2026-12-11 杨总："访客日志要客户端 IP，不要服务器 IP"）：
+    # 直连 = socket 对端原样；经本机前置代理转进来的（对端只剩回环）取 X-Forwarded-For 首跳
+    # / X-Real-Ip。仅信任回环代理头，外部直连伪造 XFF 不予采纳（防冒充）。gateway.js 同口径。
+    # 实测（2026-12-11）：waitress 会剥掉 X-Forwarded-For（不可信代理头清洗），X-Real-Ip 透传，
+    # 所以经 waitress 的链路实际走 X-Real-Ip 分支；XFF 分支留给非 waitress 部署兜底。
+    peer = _ip(req.remote_addr)
+    if not peer or peer in ('127.0.0.1', '::1'):
+        first = (req.headers.get('X-Forwarded-For') or '').split(',')[0].strip()
+        if first:
+            return _ip(first)
+        ri = (req.headers.get('X-Real-Ip') or '').strip()
+        if ri:
+            return _ip(ri)
+    return peer
+
+
+# _is_private_ip：内网判定收进 accesslog.is_private_ip（上方导入别名，admin/redirector 单一实现）
+
+
+def _lan_public(ip):
+    # 访客内网/公网双 IP（2026-12-11 杨总"记录访客的内网ip和公网ip，两个同时存在"）：
+    # 内网来源 → lan_ip=来源、public_ip=出口公网 IP（config.public_egress_ip，同一 NAT 下
+    # 内网访客共享一个出口，值为空如实留空）；公网来源 → public_ip=来源、lan_ip=''（访客
+    # 自己的内网 IP 在他家路由器 NAT 后 + 浏览器打码，网络层不可见）。与 gateway.js 同口径，
+    # 口径实现收进 accesslog.lan_public（admin/redirector 共用单一实现）。
+    ip = _ip(ip)
+    try:
+        egress = str(load_config().get('public_egress_ip') or '')
+    except Exception:
+        egress = ''
+    return lan_public(ip, egress)
+
+
+# 出口公网 IP 自动发现（2026-12-11 杨总"零手动"）：内网访客的公网列=同一 NAT 出口。
+# 手填 public_egress_ip 永远优先不覆盖；其余启动时后台探测（出站 HTTP 回显），IPv4 优先、
+# 拿不到 v4 才落 v6（v4 专用回显站打头、双栈站兜底），结果缓存进 config（gateway 3 秒热加载
+# 即得）。失败=留空下次启动再试，绝不影响启动。来源标记 public_egress_ip_auto：自动值可
+# 再探升级（旧自动 v6 值无标记的按旧自动值处理，探到 v4 才覆盖）；手填值永不触碰。
+_ECHO_URLS = ('https://ipv4.icanhazip.com', 'http://ip.3322.net',
+              'https://icanhazip.com', 'https://ipinfo.io/ip', 'https://api.ipify.org')
+
+
+def _pick_egress(candidates):
+    # 候选回显值挑出口公网 IP：IPv4 优先，拿不到 v4 才落 v6（2026-12-11 杨总
+    # "肯定是 ipv4 优先啊，拿不到 ipv4 再 ipv6"），都没有=空。
+    v6 = ''
+    for v in candidates:
+        v = (v or '').strip()
+        if not v or len(v) > 45:
+            continue
+        if not all(c in '0123456789abcdefABCDEF.:[]' for c in v):
+            continue
+        if ':' in v:
+            if not v6:
+                v6 = v
+        else:
+            return v
+    return v6
+
+
+def _discover_egress_ip():
+    import urllib.request
+    try:
+        cfg = load_config()
+    except Exception:
+        return
+    cur = str(cfg.get('public_egress_ip') or '').strip()
+    auto_mark = str(cfg.get('public_egress_ip_auto') or '').strip()
+    # 手填值（无 auto 标记且是 v4）永不触碰；旧版自动写入的 v6（无标记）按旧自动值处理。
+    if cur and not auto_mark and ':' not in cur:
+        return
+    cands = []
+    for url in _ECHO_URLS:
+        try:
+            with urllib.request.urlopen(url, timeout=4) as r:
+                cands.append(r.read(64).decode('ascii', 'ignore').strip())
+        except Exception:
+            continue
+    got = _pick_egress(cands)
+    if not got:
+        _log('public egress probe: no result (offline or blocked)')
+        return
+    # 只探到 v6 且当前值非自动（含手填 v6）→ 保持现状；新 v4 一律采用（v4 优先升级）。
+    if ':' in got and cur and cur != auto_mark:
+        return
+    if got == cur:
+        return
+    try:
+        cfg = load_config()
+        cfg['public_egress_ip'] = got
+        cfg['public_egress_ip_auto'] = got
+        save_config(cfg)
+        _log('public egress discovered: %s' % got)
+    except Exception as e:
+        _log('public egress save failed: %s' % e)
+
+
+def access_log(event, **fields):
+    """用户访问/登录日志（logs/access-YYYY-MM-DD.log，JSONL；与网关共写同文件同格式，UTC 时间戳）。
+    IP 全字段：client_ip=直连源 IP、xff/real_ip=前置反代链路原始 IP、host=访问域名。
+    写入口收进 accesslog.write_event（admin/redirector 共用：紧凑分隔符、ts 收尾，2026-12-11 统一格式）。"""
+    write_event(event, log_dir=LOG_DIR, **fields)
+
+
+def admin_audit(action, ok=True, target='', detail='', reason='', user=None):
+    """管理操作审计（同一 access 日志流，event:"admin"）：谁、何时、做了什么、结果、IP 全字段。
+    覆盖管理台全部写操作：端口增删、用户增删停启、改密码、ACL、配置、更新安装、管理台登录。"""
+    try:
+        who = user or require_admin() or 'anonymous'
+        _cip = _real_client_ip(request)
+        access_log('admin', user=who, action=action, ok=bool(ok), target=str(target),
+                   detail=str(detail)[:200], reason=str(reason),
+                   client_ip=_cip,
+                   **_lan_public(_cip),
+                   xff=request.headers.get('X-Forwarded-For') or '',
+                   real_ip=request.headers.get('X-Real-Ip') or '')
+    except Exception:
+        pass
 
 def write_admin_state(port):
     tmp = ADMIN_STATE_PATH + '.tmp'
@@ -36,6 +179,7 @@ def save_config(cfg):
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(cfg, f, ensure_ascii=False, indent=2)
         os.replace(tmp, CONFIG_PATH)
+    _log('config saved (managed ports: %s)' % ','.join(sorted(str(p.get('listen', '?')) for p in cfg.get('gateway_ports', []))))
 
 # ---------------- db ----------------
 def get_db():
@@ -68,7 +212,9 @@ def init_db():
         username TEXT NOT NULL,
         scope TEXT NOT NULL,
         expires_at INTEGER NOT NULL,
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        client_ip TEXT,
+        user_agent TEXT
     );
     CREATE TABLE IF NOT EXISTS hb_pages (
         username TEXT NOT NULL,
@@ -86,6 +232,11 @@ def init_db():
         PRIMARY KEY (username, port)
     );
     ''')
+    _cols = {r[1] for r in conn.execute('PRAGMA table_info(sessions)')}
+    if 'client_ip' not in _cols:
+        conn.execute('ALTER TABLE sessions ADD COLUMN client_ip TEXT')
+    if 'user_agent' not in _cols:
+        conn.execute('ALTER TABLE sessions ADD COLUMN user_agent TEXT')
     cur = conn.execute('SELECT COUNT(*) FROM users WHERE is_admin=1')
     if cur.fetchone()[0] == 0:
         conn.execute('INSERT INTO users (username,password_hash,is_admin,must_change_password,created_at) VALUES (?,?,?,?,?)',
@@ -138,15 +289,51 @@ def session_seconds(cfg, scope='gateway'):
     return int(cfg.get('session_hours', 4)) * 3600
 
 
-def create_session(db, username, scope):
+# 先入为主异设备拒登提示文案（2026-12-12 杨总定稿），按 ui_lang 出语言
+LOGIN_ELSEWHERE_MSG = {
+    'zh': '该账号已在其他设备登录。如非本人操作，请联系管理员处理并及时修改密码。',
+    'en': 'This account is already signed in on another device. If this was not you, '
+          'please contact the administrator and change your password promptly.',
+}
+
+
+def T(zh, en):
+    """用户可见文案双语化（2026-12-12 杨总"肯定都要双语化"）：按 ui_lang 出语言。
+    一切直出给用户的服务端文字（API error/登录页提示/弹窗）都走这里；日志仍中文。"""
+    return zh if (load_config().get('ui_lang') or 'en') == 'zh' else en
+
+
+def create_session(db, username, scope, client_ip='', user_agent=''):
+    """建会话（先入为主，2026-12-11 杨总规则）：同账号已有活跃会话时，
+    同设备（IP 相同）可继续登录（重登/多端口不受影响）；异设备拒登。
+    只有两条出路：先入者主动退出登录、管理员强制下线。
+    返回 (token, secs, err)；err 非空 = 被拒。"""
     cfg = load_config()
     secs = session_seconds(cfg, scope)
-    token = secrets.token_hex(32)
     now = int(time.time())
-    db.execute('INSERT INTO sessions (token,username,scope,expires_at,created_at) VALUES (?,?,?,?,?)',
-               (token, username, scope, now + secs, now))
+    ip = (client_ip or '').strip()
+    ua = (user_agent or '').strip()[:200]
+    db.execute('DELETE FROM sessions WHERE username=? AND scope=? AND expires_at<?',
+               (username, scope, now))
+    other_ip = None
+    for r in db.execute('SELECT token,client_ip FROM sessions WHERE username=? AND scope=? AND expires_at>=?',
+                        (username, scope, now)).fetchall():
+        rip = r['client_ip'] if 'client_ip' in r.keys() else None
+        if not rip:
+            # 旧版会话无设备信息，无法归属：新登录顶替
+            db.execute('DELETE FROM sessions WHERE token=?', (r['token'],))
+        elif rip != ip:
+            other_ip = rip
+    if other_ip:
+        db.commit()
+        # 拒登文案按 ui_lang 出语言（2026-12-12 杨总定稿文案；英文模式不再露中文）
+        return None, 0, LOGIN_ELSEWHERE_MSG.get(cfg.get('ui_lang') or 'en',
+                                                LOGIN_ELSEWHERE_MSG['en'])
+    token = secrets.token_hex(32)
+    db.execute('INSERT INTO sessions (token,username,scope,expires_at,created_at,client_ip,user_agent) '
+               'VALUES (?,?,?,?,?,?,?)', (token, username, scope, now + secs, now, ip, ua))
     db.commit()
-    return token, secs
+    return token, secs, None
 
 def get_session(db, token, scope):
     if not token:
@@ -210,18 +397,33 @@ def gw_login():
     username = (data.get('username') or '').strip()
     password = data.get('password') or ''
     key = 'login:' + (request.remote_addr or '') + ':' + username
+    cip = _real_client_ip(request)
+    ipf = {'client_ip': cip,
+           **_lan_public(cip),
+           'xff': request.headers.get('X-Forwarded-For') or '',
+           'real_ip': request.headers.get('X-Real-Ip') or '',
+           'host': data.get('host') or ''}
     if rate_limited(key):
-        return jsonify(valid=False, error='尝试过于频繁，请 5 分钟后再试')
+        access_log('login', user=username, ok=False, reason='rate_limited', **ipf)
+        return jsonify(valid=False, error=T('尝试过于频繁，请 5 分钟后再试', 'Too many attempts. Try again in 5 minutes.'))
     db = get_db()
     row = db.execute('SELECT * FROM users WHERE username=?', (username,)).fetchone()
     if not row or not verify_password(row['password_hash'], password):
         record_fail(key)
+        access_log('login', user=username, ok=False, reason='bad_credentials', **ipf)
         return jsonify(valid=False)
     clear_fail(key)
     if row['username'] == 'admin':
         # 仅默认管理员账号 admin 不作为网站访问账号（2026-12-08 杨总确认语义：不是所有管理员）
-        return jsonify(valid=False, error='默认管理员账号不能作为网站访问账号')
-    token, _ = create_session(db, username, 'gateway')
+        access_log('login', user=username, ok=False, reason='admin_not_allowed_for_gateway', **ipf)
+        return jsonify(valid=False, error=T('默认管理员账号不能作为网站访问账号', 'The default admin account cannot be used as a website sign-in account.'))
+    token, _, err = create_session(db, username, 'gateway', client_ip=cip,
+                                   user_agent=request.headers.get('User-Agent') or '')
+    if err:
+        # 先入为主：异设备拒登（gw-login 仅本机网关可调，cip=网关上报的访客真实 IP）
+        access_log('login', user=username, ok=False, reason='already_online_elsewhere', **ipf)
+        return jsonify(valid=False, error=err)
+    access_log('login', user=username, ok=True, **ipf)
     return jsonify(valid=True, token=token, must_change=bool(row['must_change_password']))
 
 # ---------------- 在线状态（页面心跳） ----------------
@@ -299,18 +501,18 @@ def gw_change_password():
     new_password2 = data.get('new_password2') or ''
     key = 'cp:' + (request.remote_addr or '') + ':' + username
     if rate_limited(key):
-        return jsonify(ok=False, error='尝试过于频繁，请 5 分钟后再试')
+        return jsonify(ok=False, error=T('尝试过于频繁，请 5 分钟后再试', 'Too many attempts. Try again in 5 minutes.'))
     if len(new_password) < 4:
-        return jsonify(ok=False, error='新密码至少 4 位')
+        return jsonify(ok=False, error=T('新密码至少 4 位', 'New password must be at least 4 characters.'))
     if new_password != new_password2:
-        return jsonify(ok=False, error='两次输入的新密码不一致')
+        return jsonify(ok=False, error=T('两次输入的新密码不一致', 'The two new passwords do not match.'))
     if new_password == old_password:
-        return jsonify(ok=False, error='新密码不能与原密码相同')
+        return jsonify(ok=False, error=T('新密码不能与原密码相同', 'New password must be different from the current one.'))
     db = get_db()
     row = db.execute('SELECT * FROM users WHERE username=?', (username,)).fetchone()
     if not row or not verify_password(row['password_hash'], old_password):
         record_fail(key)
-        return jsonify(ok=False, error='用户名或原密码错误')
+        return jsonify(ok=False, error=T('用户名或原密码错误', 'Incorrect account or current password.'))
     db.execute('UPDATE users SET password_hash=?, must_change_password=0 WHERE username=?',
                (hash_password(new_password), username))
     db.execute('DELETE FROM sessions WHERE username=?', (username,))
@@ -335,21 +537,36 @@ def admin_login():
     password = data.get('password') or ''
     key = 'alogin:' + (request.remote_addr or '') + ':' + username
     if rate_limited(key):
-        return jsonify(ok=False, error='尝试过于频繁，请 5 分钟后再试')
+        admin_audit('login', ok=False, reason='rate_limited', user=username)
+        return jsonify(ok=False, error=T('尝试过于频繁，请 5 分钟后再试', 'Too many attempts. Try again in 5 minutes.'))
     db = get_db()
     row = db.execute('SELECT * FROM users WHERE username=? AND is_admin=1', (username,)).fetchone()
     if not row or not verify_password(row['password_hash'], password):
         record_fail(key)
-        return jsonify(ok=False, error='账号或密码错误')
+        admin_audit('login', ok=False, reason='bad_credentials', user=username)
+        return jsonify(ok=False, error=T('账号或密码错误', 'Incorrect account or password.'))
     clear_fail(key)
-    token, max_age = create_session(db, username, 'admin')
+    token, max_age, err = create_session(db, username, 'admin',
+                                         client_ip=request.remote_addr or '',
+                                         user_agent=request.headers.get('User-Agent') or '')
+    if err:
+        admin_audit('login', ok=False, reason='already_online_elsewhere', user=username, detail=err)
+        return jsonify(ok=False, error=err)
+    admin_audit('login', ok=True, user=username)
     resp = jsonify(ok=True, must_change=bool(row['must_change_password']))
+    # 会话 cookie（不设 Max-Age/Expires）：关浏览器即失效（2026-12-11 杨总规则）
     resp.set_cookie(load_config().get('cookie_name', 'portfleet_token'), token,
-                    max_age=max_age, httponly=True, samesite='Lax', path='/')
+                    httponly=True, samesite='Lax', path='/')
     return resp
 
 @app.route('/api/admin/logout', methods=['POST'])
 def admin_logout():
+    # 主动退出=真释放会话（先入为主规则的出路之一），不能只清 cookie 留活口
+    token = request.cookies.get(load_config().get('cookie_name', 'portfleet_token'), '')
+    if token:
+        db = get_db()
+        db.execute('DELETE FROM sessions WHERE token=?', (token,))
+        db.commit()
     resp = jsonify(ok=True)
     resp.set_cookie(load_config().get('cookie_name', 'portfleet_token'), '', max_age=0, path='/')
     return resp
@@ -383,15 +600,17 @@ def admin_state():
             rd_ok = bool(st.get('driver_ok'))
             rd_detail = st.get('detail', '')
         else:
-            rd_detail = '心跳超时'
+            rd_detail = T('心跳超时', 'Heartbeat timeout')
     except Exception:
-        rd_detail = '无状态心跳'
+        rd_detail = T('无状态心跳', 'No status heartbeat')
     now_ts = int(time.time())
     db2 = get_db()
     online = set()
     for r2 in db2.execute('SELECT username FROM hb_pages WHERE ts > ?', (now_ts - 30,)):
         online.add(r2['username'])
     for r2 in db2.execute('SELECT username FROM hb_touch WHERE ts > ?', (now_ts - 60,)):
+        online.add(r2['username'])
+    for r2 in db2.execute('SELECT username FROM sessions WHERE expires_at >= ?', (now_ts,)):
         online.add(r2['username'])
     session_min = session_seconds(cfg) // 60
     return jsonify(ok=True, username=user, version=VERSION,
@@ -404,7 +623,84 @@ def admin_state():
                    users=[{'username': u['username'], 'is_admin': bool(u['is_admin']),
                            'online': u['username'] in online} for u in users],
                    acl=acl, gateway_running=True, redirector_running=rd_ok,
-                   redirector_detail=rd_detail)
+                   redirector_detail=rd_detail,
+                   firewall=_fw_state(cfg.get('firewall')))
+
+
+@app.route('/api/admin/traffic', methods=['GET'])
+def admin_traffic():
+    """曲线图数据（2026-12-12 管理页改版）：按天聚合访问量/独立访客，读 logs/access-*.log。
+    口径（杨总拍板）：在线访客=每日独立访客数（UV，client_ip 去重），访问量=每日访问次数（access 行数）。"""
+    user = require_admin()
+    if not user:
+        return jsonify(ok=False, error='unauthorized'), 401
+    try:
+        start = datetime.date.fromisoformat(request.args.get('start', ''))
+        end = datetime.date.fromisoformat(request.args.get('end', ''))
+    except Exception:
+        return jsonify(ok=False, error=T('日期格式错误', 'Invalid date range'))
+    if start > end:
+        start, end = end, start
+    if (end - start).days > 180:
+        start = end - datetime.timedelta(days=180)
+    if start == end:
+        # 单日查询：按小时聚合（2026-12-12 杨总要求"查询单日数据要按小时统计和展示"），24 桶
+        hits = [0] * 24
+        uvs = [set() for _ in range(24)]
+        try:
+            with open(os.path.join(LOG_DIR, 'access-%s.log' % start.isoformat()),
+                      'r', encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        row = json.loads(line)
+                    except Exception:
+                        continue
+                    if row.get('event') != 'access':
+                        continue
+                    ts = str(row.get('ts') or '')
+                    try:
+                        hh = int(ts[11:13])
+                    except Exception:
+                        continue
+                    if not 0 <= hh < 24:
+                        continue
+                    hits[hh] += 1
+                    uvs[hh].add(row.get('client_ip') or '')
+        except OSError:
+            pass
+        return jsonify(ok=True, granularity='hour',
+                       days=['%02d:00' % h for h in range(24)],
+                       hits=hits, uv=[len(s) for s in uvs])
+    days, hits, uv = [], [], []
+    d = start
+    while d <= end:
+        day = d.isoformat()
+        days.append(day)
+        n, ips = 0, set()
+        try:
+            with open(os.path.join(LOG_DIR, 'access-%s.log' % day),
+                      'r', encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        row = json.loads(line)
+                    except Exception:
+                        continue
+                    if row.get('event') != 'access':
+                        continue
+                    n += 1
+                    ips.add(row.get('client_ip') or '')
+        except OSError:
+            pass
+        hits.append(n)
+        uv.append(len(ips))
+        d += datetime.timedelta(days=1)
+    return jsonify(ok=True, granularity='day', days=days, hits=hits, uv=uv)
 
 @app.route('/api/admin/rotate', methods=['POST'])
 def admin_rotate():
@@ -418,7 +714,7 @@ def admin_rotate():
     except Exception:
         ap = 0
     if not ap:
-        return jsonify(ok=False, error='认证服务未运行')
+        return jsonify(ok=False, error=T('认证服务未运行', 'The authentication service is not running.'))
     import urllib.request
     cfg = load_config()
     try:
@@ -432,8 +728,88 @@ def admin_rotate():
                 r2.read()
         return jsonify(ok=True)
     except Exception as e:
-        return jsonify(ok=False, error='轮换失败：%s' % e)
+        return jsonify(ok=False, error=T('轮换失败：%s', 'Rotation failed: %s') % e)
 
+
+# ---------------- 来源策略（每端口：认证开关 + 来源接管模式）----------------
+_POLICY_SCOPES = ('local', 'lan', 'wan')
+_POLICY_MODES = ('takeover', 'bypass', 'deny')
+
+def normalize_policy(data):
+    """归一化/校验每端口访问策略，返回 (policy, err)。
+    auth: required(默认)|off；scope{local,lan,wan}: takeover(默认)|bypass|deny；
+    extra: 每档可选附加网段（CIDR）。拒绝“免认证+全部旁路”的裸端口误配。"""
+    auth = (data.get('auth') or 'required')
+    if auth not in ('required', 'off'):
+        return None, T('认证开关取值错误', 'Invalid auth switch value.')
+    scope_in = data.get('scope') or {}
+    if not isinstance(scope_in, dict):
+        return None, T('接管模式参数错误', 'Invalid scope-mode parameter.')
+    scope = {}
+    for cls in _POLICY_SCOPES:
+        v = scope_in.get(cls) or 'takeover'
+        if v not in _POLICY_MODES:
+            return None, T('接管模式取值错误', 'Invalid scope mode.')
+        scope[cls] = v
+    extra_in = data.get('extra') or {}
+    if not isinstance(extra_in, dict):
+        return None, T('附加网段参数错误', 'Invalid extra-range parameter.')
+    extra = {}
+    for cls, lst in extra_in.items():
+        if cls not in _POLICY_SCOPES or not isinstance(lst, list):
+            return None, T('附加网段参数错误', 'Invalid extra-range parameter.')
+        for s in lst:
+            try:
+                ipaddress.ip_network(str(s).strip(), strict=False)
+            except Exception:
+                return None, T('网段格式错误: %s', 'Invalid IP range: %s') % s
+        if lst:
+            extra[cls] = [str(s).strip() for s in lst]
+    if auth == 'off' and all(v == 'bypass' for v in scope.values()):
+        return None, T('免认证 + 全部不接管 = 无人管理的裸端口，请移除接管或调整策略', 'No auth + no takeover = an unmanaged bare port. Remove the takeover or adjust the policy.')
+    return {'auth': auth, 'scope': scope, 'extra': extra}, None
+
+
+# ---------------- 全局防火墙（黑名单/白名单，IP/网段）----------------
+_FIREWALL_MODES = ('off', 'blacklist', 'whitelist')
+
+def normalize_firewall(data):
+    """归一化/校验全局防火墙，返回 (firewall, err)。
+    mode: off(默认)|blacklist|whitelist；blacklist/whitelist: 单 IP 或 CIDR（IPv4/IPv6）列表。
+    黑名单=命中拒其余放行；白名单=命中放行其余一律拒（含本机，本机测试记得把 127.0.0.1 加进名单）。
+    两份名单分别保管（切换模式互不影响，2026-12-11 杨总拍板）。
+    兼容旧形 {mode,ips}（12-11 上午单列表形态）：按当时模式归入对应名单。"""
+    mode = (data.get('mode') or 'off')
+    if mode not in _FIREWALL_MODES:
+        return None, T('防火墙模式取值错误', 'Invalid firewall mode.')
+    lists = {'blacklist': [], 'whitelist': []}
+    if 'ips' in data and 'blacklist' not in data and 'whitelist' not in data:
+        lists['whitelist' if mode == 'whitelist' else 'blacklist'] = data.get('ips') or []
+    else:
+        lists['blacklist'] = data.get('blacklist') or []
+        lists['whitelist'] = data.get('whitelist') or []
+    out = {'mode': mode, 'blacklist': [], 'whitelist': []}
+    for key in ('blacklist', 'whitelist'):
+        v = lists[key]
+        if not isinstance(v, list):
+            return None, T('名单参数错误', 'Invalid list parameter.')
+        for s in v:
+            s = str(s).strip()
+            if not s:
+                continue
+            try:
+                ipaddress.ip_network(s, strict=False)
+            except Exception:
+                return None, T('IP/网段格式错误: %s', 'Invalid IP/range: %s') % s
+            if s not in out[key]:
+                out[key].append(s)
+    return out, None
+
+
+def _fw_state(fw):
+    """state 出参永远是新形 {mode,blacklist,whitelist}（旧配置顺手迁形，坏数据回落关闭态）"""
+    p, _ = normalize_firewall(fw if isinstance(fw, dict) else {})
+    return p or {'mode': 'off', 'blacklist': [], 'whitelist': []}
 
 @app.route('/api/admin/ports', methods=['POST'])
 def admin_ports():
@@ -445,35 +821,77 @@ def admin_ports():
     if data.get('action') == 'del':
         err = require_admin_pw(data)
         if err:
+            admin_audit('port_del', ok=False, reason='pw_confirm_failed')
             return err
     if data.get('action') == 'add':
         try:
             listen = int(data.get('listen'))
             target = (data.get('target') or '').strip()
         except Exception:
-            return jsonify(ok=False, error='参数错误')
+            return jsonify(ok=False, error=T('参数错误', 'Invalid parameters.'))
         if not (1 <= listen <= 65535):
-            return jsonify(ok=False, error='端口范围 1-65535')
+            return jsonify(ok=False, error=T('端口范围 1-65535', 'Port must be between 1 and 65535.'))
         if 47000 <= listen <= 47999:
-            return jsonify(ok=False, error='端口 47000-47999 为网关保留段')
+            return jsonify(ok=False, error=T('端口 47000-47999 为网关保留段', 'Ports 47000-47999 are reserved for the gateway.'))
         if target and not target.startswith(('http://', 'https://')):
-            return jsonify(ok=False, error='目标地址须以 http:// 或 https:// 开头（留空 = 自动 http://127.0.0.1:对外端口）')
+            return jsonify(ok=False, error=T('目标地址须以 http:// 或 https:// 开头（留空 = 自动 http://127.0.0.1:对外端口）', 'Target must start with http:// or https:// (leave empty = auto http://127.0.0.1:<listen port>).'))
         if any(p['listen'] == listen for p in ports):
-            return jsonify(ok=False, error='端口已被接管')
+            return jsonify(ok=False, error=T('端口已被接管', 'This port is already taken over.'))
         if listen == cfg.get('admin_port', 28765):
-            return jsonify(ok=False, error='与管理端口冲突')
+            return jsonify(ok=False, error=T('与管理端口冲突', 'Conflicts with the admin port.'))
+        policy, perr = normalize_policy(data)
+        if perr:
+            return jsonify(ok=False, error=perr)
+        # https 端口必须当场生成证书（launcher 只在启动时 sync，运行中加端口没人管）：
+        # 缺证书网关 3s 自愈也起不来 -> 影子口死口 -> "无法访问此网站"（2026-12-11 病灶）
+        if (data.get('scheme') or 'http') == 'https':
+            try:
+                import certgen
+                ok, how = certgen.ensure_port_cert({'listen': listen})
+            except Exception as e:
+                ok, how = False, T('证书组件异常: %s', 'Certificate component error: %s') % e
+            if not ok:
+                admin_audit('port_add', target=str(listen), ok=False, reason=str(how), detail=data.get('name') or '')
+                return jsonify(ok=False, error=str(how))
         ports.append({'name': data.get('name') or '', 'listen': listen, 'target': target,
-                      'scheme': data.get('scheme') or 'http'})
+                      'scheme': data.get('scheme') or 'http', 'auth': policy['auth'],
+                      'scope': policy['scope'], 'extra': policy['extra']})
+        admin_audit('port_add', target=str(listen), detail=data.get('name') or '')
     elif data.get('action') == 'del':
         idx = int(data.get('index', -1))
         if 0 <= idx < len(ports):
-            ports.pop(idx)
+            gone = ports.pop(idx)
+            # 删端口必须收权：清该端口全部用户授权，防"删端口→重加同号端口=旧授权静默复活"。
+            # 先清库再落配置；DB 异常时配置未保存=端口/权限均保持原状（fail-closed）。
+            db = get_db()
+            db.execute('DELETE FROM user_ports WHERE port=?', (int(gone.get('listen') or 0),))
+            db.commit()
+            admin_audit('port_del', target=str(gone.get('listen') or 0), detail='acl_revoked')
         else:
-            return jsonify(ok=False, error='索引错误')
+            return jsonify(ok=False, error=T('索引错误', 'Invalid index.'))
     else:
-        return jsonify(ok=False, error='未知操作')
+        return jsonify(ok=False, error=T('未知操作', 'Unknown action.'))
     cfg['gateway_ports'] = ports
     save_config(cfg)
+    return jsonify(ok=True)
+
+@app.route('/api/admin/firewall', methods=['POST'])
+def admin_firewall():
+    if not require_admin():
+        return jsonify(ok=False, error='unauthorized'), 401
+    data = request.get_json(force=True, silent=True) or {}
+    fw, err = normalize_firewall(data)
+    if err:
+        admin_audit('firewall_set', ok=False, reason=err)
+        return jsonify(ok=False, error=err)
+    cfg = load_config()
+    cfg['firewall'] = fw
+    try:
+        save_config(cfg)
+    except Exception as e:
+        return jsonify(ok=False, error=T('保存失败: %s', 'Save failed: %s') % e)
+    admin_audit('firewall_set', target=fw['mode'],
+                detail='black=%s;white=%s' % (','.join(fw['blacklist']), ','.join(fw['whitelist'])))
     return jsonify(ok=True)
 
 @app.route('/api/admin/users', methods=['POST'])
@@ -487,34 +905,38 @@ def admin_users():
     if action == 'del':
         err = require_admin_pw(data)
         if err:
+            admin_audit('user_del', ok=False, reason='pw_confirm_failed', target=username)
             return err
     if action == 'add':
         password = data.get('password') or ''
         if not username or len(password) < 4:
-            return jsonify(ok=False, error='账号必填且密码至少 4 位')
+            return jsonify(ok=False, error=T('账号必填且密码至少 4 位', 'Account is required and password must be at least 4 characters.'))
         try:
             db.execute('INSERT INTO users (username,password_hash,is_admin,must_change_password,created_at) VALUES (?,?,?,?,?)',
                        (username, hash_password(password), 1 if data.get('is_admin') else 0, 0, int(time.time())))
             db.commit()
         except sqlite3.IntegrityError:
-            return jsonify(ok=False, error='账号已存在')
+            return jsonify(ok=False, error=T('账号已存在', 'Account already exists.'))
+        admin_audit('user_add', target=username, detail='is_admin=%d' % (1 if data.get('is_admin') else 0))
     elif action == 'del':
         if username == require_admin():
-            return jsonify(ok=False, error='不能删除自己')
+            return jsonify(ok=False, error=T('不能删除自己', 'You cannot delete yourself.'))
         db.execute('DELETE FROM users WHERE username=?', (username,))
         db.execute('DELETE FROM user_ports WHERE username=?', (username,))
         db.execute('DELETE FROM sessions WHERE username=?', (username,))
         db.commit()
+        admin_audit('user_del', target=username, detail='acl+sessions_revoked')
     elif action == 'reset':
         password = data.get('password') or ''
         if len(password) < 4:
-            return jsonify(ok=False, error='密码至少 4 位')
+            return jsonify(ok=False, error=T('密码至少 4 位', 'Password must be at least 4 characters.'))
         db.execute('UPDATE users SET password_hash=?, must_change_password=0 WHERE username=?',
                    (hash_password(password), username))
         db.execute('DELETE FROM sessions WHERE username=?', (username,))
         db.commit()
+        admin_audit('user_reset_pw', target=username)
     else:
-        return jsonify(ok=False, error='未知操作')
+        return jsonify(ok=False, error=T('未知操作', 'Unknown action.'))
     return jsonify(ok=True)
 
 @app.route('/api/admin/user-ports', methods=['POST'])
@@ -529,6 +951,7 @@ def admin_user_ports():
     for p in ports:
         db.execute('INSERT OR IGNORE INTO user_ports (username,port) VALUES (?,?)', (username, int(p)))
     db.commit()
+    admin_audit('acl_set', target=username, detail=json.dumps([int(p) for p in ports]))
     return jsonify(ok=True)
 
 @app.route('/api/admin/password', methods=['POST'])
@@ -541,19 +964,21 @@ def admin_password():
     new_password = data.get('new_password') or ''
     new_password2 = data.get('new_password2') or ''
     if len(new_password) < 4:
-        return jsonify(ok=False, error='新密码至少 4 位')
+        return jsonify(ok=False, error=T('新密码至少 4 位', 'New password must be at least 4 characters.'))
     if new_password != new_password2:
-        return jsonify(ok=False, error='两次输入的新密码不一致')
+        return jsonify(ok=False, error=T('两次输入的新密码不一致', 'The two new passwords do not match.'))
     if new_password == old_password:
-        return jsonify(ok=False, error='新密码不能与原密码相同')
+        return jsonify(ok=False, error=T('新密码不能与原密码相同', 'New password must be different from the current one.'))
     db = get_db()
     row = db.execute('SELECT * FROM users WHERE username=?', (user,)).fetchone()
     if not row or not verify_password(row['password_hash'], old_password):
-        return jsonify(ok=False, error='原密码错误')
+        admin_audit('self_pw_change', ok=False, reason='bad_old_password')
+        return jsonify(ok=False, error=T('原密码错误', 'Current password is incorrect.'))
     db.execute('UPDATE users SET password_hash=?, must_change_password=0 WHERE username=?',
                (hash_password(new_password), user))
     db.execute('DELETE FROM sessions WHERE username=? AND scope=?', (user, 'admin'))
     db.commit()
+    admin_audit('self_pw_change')
     resp = jsonify(ok=True)
     resp.set_cookie(load_config().get('cookie_name', 'portfleet_token'), '', max_age=0, path='/')
     return resp
@@ -592,6 +1017,7 @@ def admin_update_run():
     sys.path.insert(0, BASE_DIR)
     import updater
     ok, msg = updater.do_update()
+    admin_audit('update_install', ok=bool(ok), detail=str(msg)[:200])
     return jsonify(ok=ok, msg=msg)
 
 
@@ -606,37 +1032,40 @@ def admin_config():
         try:
             v = int(data['auth_rotate_minutes'])
         except (TypeError, ValueError):
-            return jsonify(ok=False, error='轮换周期必须是整数分钟')
+            return jsonify(ok=False, error=T('轮换周期必须是整数分钟', 'Rotation interval must be a whole number of minutes.'))
         if not (1 <= v <= 1440):
-            return jsonify(ok=False, error='轮换周期范围 1-1440 分钟')
+            return jsonify(ok=False, error=T('轮换周期范围 1-1440 分钟', 'Rotation interval must be 1-1440 minutes.'))
         cfg['auth_rotate_minutes'] = v
         changed_auth = True
     if 'session_minutes' in data:
         try:
             v2 = int(data['session_minutes'])
         except (TypeError, ValueError):
-            return jsonify(ok=False, error='有效时长必须是整数分钟')
+            return jsonify(ok=False, error=T('有效时长必须是整数分钟', 'Session duration must be a whole number of minutes.'))
         if not (5 <= v2 <= 10080):
-            return jsonify(ok=False, error='有效时长范围 5-10080 分钟')
+            return jsonify(ok=False, error=T('有效时长范围 5-10080 分钟', 'Session duration must be 5-10080 minutes.'))
         cfg['session_minutes'] = v2
     moved = False
     if 'admin_port' in data:
         new_port = int(data['admin_port'])
         if not (1024 <= new_port <= 65535):
-            return jsonify(ok=False, error='端口范围 1024-65535')
+            return jsonify(ok=False, error=T('端口范围 1024-65535', 'Port must be between 1024 and 65535.'))
         if 47000 <= new_port <= 47999:
-            return jsonify(ok=False, error='端口 47000-47999 为网关保留段')
+            return jsonify(ok=False, error=T('端口 47000-47999 为网关保留段', 'Ports 47000-47999 are reserved for the gateway.'))
         if 47000 <= new_port <= 47999:
-            return jsonify(ok=False, error='端口 47000-47999 为网关保留段')
+            return jsonify(ok=False, error=T('端口 47000-47999 为网关保留段', 'Ports 47000-47999 are reserved for the gateway.'))
         if any(p['listen'] == new_port for p in cfg.get('gateway_ports', [])):
-            return jsonify(ok=False, error='与接管端口冲突')
+            return jsonify(ok=False, error=T('与接管端口冲突', 'Conflicts with a taken-over port.'))
         old = cfg.get('admin_port', 28765)
         cfg['admin_port'] = new_port
         moved = (new_port != old)
+    admin_audit('config_update',
+                detail=','.join(sorted(k for k in data.keys()
+                                       if k not in ('pw', 'password', 'old_password', 'new_password', 'new_password2'))))
     try:
         save_config(cfg)
     except Exception as e:
-        return jsonify(ok=False, error='保存失败: %s' % e)
+        return jsonify(ok=False, error=T('保存失败: %s', 'Save failed: %s') % e)
     if changed_auth:
         # 轮换周期变更 → 通知认证服务按新周期重排（不立即换端口）
         authsvc_post('/api/reschedule', {})
@@ -668,8 +1097,10 @@ def admin_auth_rotate():
         return jsonify(ok=False, error='unauthorized'), 401
     r = authsvc_post('/api/rotate', {})
     if r and r.get('ok'):
+        admin_audit('auth_rotate', target=str(r.get('port')))
         return jsonify(ok=True, port=r.get('port'))
-    return jsonify(ok=False, error='轮换失败：认证服务无响应')
+    admin_audit('auth_rotate', ok=False)
+    return jsonify(ok=False, error=T('轮换失败：认证服务无响应', 'Rotation failed: authentication service not responding.'))
 
 def require_admin_pw(data):
     """删除/强制下线类危险操作二次确认：校验当前登录管理员的密码（2026-12-08 杨总要求）"""
@@ -678,11 +1109,11 @@ def require_admin_pw(data):
         return jsonify(ok=False, error='unauthorized'), 401
     pw = (data or {}).get('pw') or ''
     if not pw:
-        return jsonify(ok=False, error='危险操作需要输入管理员密码确认'), 403
+        return jsonify(ok=False, error=T('危险操作需要输入管理员密码确认', 'This is a dangerous action. Enter the admin password to confirm.')), 403
     db = get_db()
     row = db.execute('SELECT password_hash FROM users WHERE username=?', (user,)).fetchone()
     if not row or not verify_password(row['password_hash'], pw):
-        return jsonify(ok=False, error='管理员密码错误，操作已取消'), 403
+        return jsonify(ok=False, error=T('管理员密码错误，操作已取消', 'Incorrect admin password. Action cancelled.')), 403
     return None
 
 
@@ -694,24 +1125,39 @@ def admin_kick():
     data = request.get_json(force=True, silent=True) or {}
     username = (data.get('username') or '').strip()
     if not username:
-        return jsonify(ok=False, error='缺用户名')
+        return jsonify(ok=False, error=T('缺用户名', 'Missing user name.'))
     err = require_admin_pw(data)
     if err:
+        admin_audit('user_kick', ok=False, reason='pw_confirm_failed', target=username)
         return err
     db = get_db()
-    db.execute('DELETE FROM sessions WHERE username=? AND scope=?', (username, 'gateway'))
+    db.execute('DELETE FROM sessions WHERE username=?', (username,))
     db.execute('DELETE FROM hb_pages WHERE username=?', (username,))
     db.execute('DELETE FROM hb_touch WHERE username=?', (username,))
     db.commit()
+    admin_audit('user_kick', target=username, detail='all_sessions+presence_revoked')
     return jsonify(ok=True)
+
+
+def clear_all_sessions(db):
+    """服务启动=全部登录作废（2026-12-11 杨总规则：关浏览器即失效 + 服务重启即失效）。返回清除条数。"""
+    n = db.execute('DELETE FROM sessions').rowcount
+    db.commit()
+    return n
 
 
 def run_admin():
     from waitress import create_server
     cfg = load_config()
     init_db()
+    try:
+        _n = clear_all_sessions(get_db())
+        _log('service boot: %d active session(s) cleared (restart requires re-login)' % _n)
+    except Exception:
+        pass
     port = cfg.get('admin_port', 28765)
     write_admin_state(port)
+    _log('admin service started v%s, listening on port %d' % (VERSION, port))
     server = create_server(app, host=cfg.get('admin_host', '0.0.0.0'), port=port, threads=8, ident='PortFleet')
     state = {'server': server, 'port': port}
     app.config['PF_STATE'] = state
@@ -761,6 +1207,7 @@ def run_admin():
                 conn.close()
             except Exception as e:
                 print('[admin] fallback sweep error:', e)
+    threading.Thread(target=_discover_egress_ip, daemon=True).start()
     threading.Thread(target=presence_loop, daemon=True).start()
     while True:
         time.sleep(3600)

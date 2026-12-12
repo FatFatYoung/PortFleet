@@ -46,7 +46,7 @@ def main():
          '--windows-icon', os.path.join(BASE, 'installer', 'icon.ico'),
          '--windows-title', 'PortFleet',
          '--windows-publisher', 'https://github.com/FatFatYoung',
-         '--windows-version', '1.0.0.0',
+         '--windows-version', '1.1.0.0',
          '--windows-description', 'PortFleet Gateway',
          '--windows-copyright', 'Copyright (c) 2026 FatFatYoung',
          '--outfile', os.path.join(DIST, 'gateway.exe')])
@@ -87,9 +87,16 @@ def main():
     run([SZ, 'a', '-tzip', payload_zip, payload_dir + '\\*'])
 
     # 4) 安装器 onefile（noconsole：双击无黑框，完成弹一次提示框）
+    # splash.png 按 VERSION 动态生成（旧图把版本号烤死在图里，发版不跟随）
+    sys.path.insert(0, os.path.join(BASE, 'installer'))
+    from make_splash import gen_splash, read_installer_version
+    _ver = read_installer_version(os.path.join(BASE, 'installer', 'installer.py'))
+    gen_splash(_ver, os.path.join(BASE, 'installer', 'splash.png'))
+    print('splash regenerated: PortFleet v%s' % _ver)
     run([PY, '-m', 'PyInstaller', '--onefile', '--noconsole', '--name', 'PortFleet', '--noconfirm',
          '--version-file', os.path.join(BASE, 'version_info.txt'), '--icon', os.path.join(BASE, 'installer', 'icon.ico'),
-         '--add-data', payload_zip + ';.', '--splash', os.path.join(BASE, 'installer', 'splash.png'),
+         '--add-data', payload_zip + ';.', '--add-data', os.path.join(BASE, 'installer', 'icon.ico') + ';.',
+         '--splash', os.path.join(BASE, 'installer', 'splash.png'),
          os.path.join(BASE, 'installer', 'installer.py')])
 
     # 5) 中间物冲回收站（保留 dist/PortFleet.exe 一份即止）

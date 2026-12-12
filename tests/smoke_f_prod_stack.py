@@ -14,10 +14,66 @@ LAN = '172.16.107.93'
 CLIENT = '192.0.2.55'
 SPOOF_PORT = 55555
 SPOOF_PORT2 = 55556
+SPOOF_PORT3 = 55557   # 防冒充哨兵专用：不得复用 SPOOF_PORT 四元组+定死 ISN（对端栈当旧连接重传丢弃，RESP 空）
 LISTEN = 3456
 
 from pydivert import WinDivert, Packet, Direction
 from pydivert.consts import Flag
+
+# 冲水纪律（2026-12-11 杨总"屡教不改"教训）：launcher._open_admin_when_ready 会在启动时
+# 自动弹开管理台标签页（auto_open=True，一次可能弹 2 扇），测试弹开的标签必须全部随手关。
+# 旧收帘只认活动窗、每轮最多关 1 个，两轮积 2 扇没冲被杨总抓包——2026-12-11 夜返工：
+# 按精确标题 'PortFleet Admin Console' 逐扇验题后 Ctrl+W 循环全关（标题精确匹配，
+# 绝不碰用户自己的标签，如 GitHub 页）；Ctrl+W 关不动（焦点抢不到）降级 WM_CLOSE 整窗
+# （题头 startswith 验题，2026-12-12）；atexit 崩溃兜底；冲不掉明报 FLUSH_FAIL 不装死。
+def flush_admin_tabs():
+    try:
+        import pyautogui as _pag, pygetwindow as _gw
+        _pag.FAILSAFE = False
+        for _ in range(8):
+            _ws = [w for w in _gw.getAllWindows() if 'PortFleet Admin Console' in (w.title or '')]
+            if not _ws:
+                break
+            _w = _ws[0]
+            try:
+                _w.activate()
+            except Exception:
+                try:
+                    _w.minimize(); _w.restore()
+                except Exception:
+                    pass
+            time.sleep(0.8)
+            _aw = _gw.getActiveWindow()
+            if not _aw or 'PortFleet Admin Console' not in (_aw.title or ''):
+                break   # 焦点不对绝不盲关（防止误关别的标签）
+            _pag.hotkey('ctrl', 'w')
+            time.sleep(0.8)
+        _left = [w.title for w in _gw.getAllWindows() if 'PortFleet Admin Console' in (w.title or '')]
+        if _left:
+            # 降级收帘（2026-12-12 FLUSH_FAIL 返工）：Ctrl+W 关不动（Edge 抢不到焦点就 break）
+            # 就 WM_CLOSE 整窗——只关题头 startswith 管理台的窗（launcher 弹的管理台标签窗），
+            # 逐窗验题后关，仍不碰用户自己的窗口；关完复检，冲不掉照样明报 FLUSH_FAIL。
+            import win32gui as _wg, win32con as _wc
+            def _cb(_h, _acc):
+                if (_wg.GetWindowText(_h) or '').startswith('PortFleet Admin Console'):
+                    _acc.append(_h)
+                return True
+            _hs = []
+            _wg.EnumWindows(_cb, _hs)
+            for _h in _hs:
+                _wg.PostMessage(_h, _wc.WM_CLOSE, 0, 0)
+            time.sleep(1.5)
+            _left = [w.title for w in _gw.getAllWindows() if 'PortFleet Admin Console' in (w.title or '')]
+        if _left:
+            print('FLUSH_FAIL: admin tabs remain: %r' % _left)
+        else:
+            print('admin-tab flushed clean')
+    except Exception as _e:
+        print('admin-tab flush error:', _e)
+
+
+import atexit
+atexit.register(flush_admin_tabs)
 
 verdicts = {}
 
@@ -97,13 +153,20 @@ pyautogui.FAILSAFE = False
 
 def gui_install():
     proc = subprocess.Popen([DIST_EXE])
-    time.sleep(8)
-    try:
-        w = pyautogui.getWindowsWithTitle('PortFleet')[0]
+    w = None
+    # onefile 解压+起窗在慢机上常超 8s（2026-12-10 实测窗口 5-10s 才冒头，sleep(8) 踩线竞态连输两把），
+    # 改为轮询等窗出现（上限 90s），等到了才点，杜绝"点击落在窗口出生前"的空点
+    for _ in range(90):
+        wins = pyautogui.getWindowsWithTitle('PortFleet')
+        if wins:
+            w = wins[0]
+            break
+        time.sleep(1)
+    if w is not None:
         x0, y0, w0, h0 = w.left, w.top, w.width, w.height
         print('GUI win at', x0, y0, w0, h0)
-    except Exception as e:
-        print('GUI win locate fail, use fixed:', e)
+    else:
+        print('GUI win locate fail, use fixed')
         x0, y0, w0, h0 = 104, 104, 376, 229
     def click_until_gone(fy, tries=8):
         for _ in range(tries):
@@ -131,14 +194,23 @@ print('--- PHASE 1: install ---')
 ok_install = gui_install()
 verdicts['install'] = ok_install
 print('install:', ok_install)
+# 考场自洁：装机后先清旧 access 日志（重跑/上轮 FAIL 留场时，旧包写下的行会混进同一
+# access 日志文件，严格 all() 断言被旧数据拖死——2026-12-11 dual_ip_fields 假失败教训）
+import glob as _g0
+for _f0 in _g0.glob(os.path.join(DST, '**', 'access-*.log'), recursive=True):
+    try:
+        os.remove(_f0)
+    except Exception:
+        pass
 
-subprocess.run([os.path.join(DST, 'PortFleet.exe'), '--stop'], capture_output=True, timeout=60)
+if os.path.exists(os.path.join(DST, 'PortFleet.exe')):
+    subprocess.run([os.path.join(DST, 'PortFleet.exe'), '--stop'], capture_output=True, timeout=60)
 time.sleep(2)
 env = dict(os.environ)
 env['PF_DEBUG'] = '1'
 env['PYTHONUNBUFFERED'] = '1'
 env['PYTHONIOENCODING'] = 'utf-8'
-launcher = subprocess.Popen([os.path.join(DST, 'PortFleet.exe')], env=env)
+launcher = subprocess.Popen([os.path.join(DST, 'PortFleet.exe'), '--autostart'], env=env)
 print('launcher started pid', launcher.pid)
 
 # ---------- 2) 原站 dummy（绑 0.0.0.0，记录被访问的本地 IP 与 Host） ----------
@@ -160,6 +232,7 @@ print('dummy origin on 0.0.0.0:%d' % LISTEN)
 # ---------- 3) 加规则（热加载） ----------
 cfg = {'version': '1.0.0.0', 'admin_host': '0.0.0.0', 'admin_port': 28765, 'session_hours': 4,
        'admin_session_hours': 12, 'cookie_name': 'portfleet_token', 'auth_rotate_minutes': 30,
+       'public_egress_ip': '198.51.100.250',
        'gateway_ports': [{'name': 't', 'listen': LISTEN, 'target': '', 'scheme': 'http'}]}
 with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
     json.dump(cfg, f, ensure_ascii=False)
@@ -312,6 +385,54 @@ verdicts['proxy_via_client_ip'] = ORIGIN_LOG.get('local') == LAN
 verdicts['host_preserved'] = ORIGIN_LOG.get('host') == LAN
 print('ORIGIN_LOG:', ORIGIN_LOG)
 
+# https 端口哨兵（2026-12-11 病灶："协议选 https 就无法访问此网站"=管理台 add 不生成证书 ->
+# 缺证书端口影子口死口。冻结形态真实用户路径实测：add -> 自动出证 -> WinDivert 截获 ->
+# TLS 终结 -> 闸门 302（next=https://），SAN 必须含本机 IP 否则局域网访问撞证书名不匹配）
+import socket as _sock
+try:
+    _r = urllib.request.Request('http://127.0.0.1:28765/api/admin/ports',
+                                data=json.dumps({'action': 'add', 'name': 'h8', 'listen': 3443,
+                                                 'target': '', 'scheme': 'https'}).encode(),
+                                headers={'Content-Type': 'application/json', 'Cookie': _ck})
+    _ok8 = json.load(urllib.request.urlopen(_r, timeout=10)).get('ok') is True
+    _pem8 = os.path.join(DST, 'src', 'certs', '3443.pem')
+    _cert8 = os.path.exists(_pem8) and os.path.exists(os.path.join(DST, 'src', 'certs', '3443.key'))
+    import ssl as _ssl
+    _ctx8 = _ssl.create_default_context()
+    _ctx8.check_hostname = False
+    _ctx8.verify_mode = _ssl.CERT_NONE
+    _st8, _loc8 = 0, ''
+    for _i8 in range(8):
+        time.sleep(3)
+        try:
+            _s8 = _sock.create_connection((LAN, 3443), 6)
+            _t8 = _ctx8.wrap_socket(_s8, server_hostname=LAN)
+            _t8.sendall(b'GET / HTTP/1.0\r\nHost: ' + LAN.encode() + b':3443\r\n\r\n')
+            _head8 = _t8.recv(400).decode('latin1')
+            _t8.close()
+            _parts8 = _head8.split()
+            _st8 = int(_parts8[1]) if len(_parts8) > 1 else 0
+            for _ln8 in _head8.split('\r\n'):
+                if _ln8.lower().startswith('location:'):
+                    _loc8 = _ln8.split(':', 1)[1].strip()
+        except Exception:
+            _st8, _loc8 = 0, ''
+        if _st8 == 302:
+            break
+    _san8 = False
+    try:
+        from cryptography import x509
+        _crt8 = x509.load_pem_x509_certificate(open(_pem8, 'rb').read())
+        _v8 = _crt8.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        _san8 = LAN in {str(ip) for ip in _v8.get_values_for_type(x509.IPAddress)}
+    except Exception:
+        pass
+    verdicts['https_port'] = _ok8 and _cert8 and _st8 == 302 and 'next=https%3A%2F%2F' in _loc8 and _san8
+    print('https_port: add=%s cert=%s gate=%s loc=%s san_lan=%s' % (_ok8, _cert8, _st8, _loc8[:80], _san8))
+except Exception as e:
+    print('https_port:', e)
+    verdicts['https_port'] = False
+
 # rd-dbg 增量 + 网关日志全量（自诊断）
 for lname in ('launcher.log', 'gateway.log'):
     lp = os.path.join(DST, 'logs', lname)
@@ -323,6 +444,146 @@ for lname in ('launcher.log', 'gateway.log'):
                 print('LOG[%s]: %s' % (lname, line[:200]))
     except Exception as e:
         print('log read %s: %s' % (lname, e))
+
+# 真实客户端 IP 口径双哨兵（2026-12-11 杨总："访客日志要客户端 IP，不要服务器 IP"）：
+# ① 回环 + XFF（本机前置代理场景）→ client_ip 记 XFF 首跳访客 IP；② 外部直连伪造 XFF 不采纳（防冒充）
+try:
+    import http.client as _hc
+    _c = _hc.HTTPConnection('127.0.0.1', LISTEN, timeout=10)
+    _c.request('GET', '/', headers={'Host': LAN, 'X-Forwarded-For': '203.0.113.9'})
+    _c.getresponse().read()
+    _c.close()
+except Exception as _e:
+    print('xff probe:', _e)
+resp3 = spoof_get(SPOOF_PORT3, 'X-Forwarded-For: 8.8.8.8\r\n', sniff_seconds=8)
+print('RESP3 (external spoofed xff):', resp3[:100])
+
+# ---------- 10) 全局防火墙（黑名单/白名单，网络层真拦截）----------
+# 伪造外部客户端哨兵专用新四元组（不复用旧 sport=ISN 陷阱：对端栈当旧连接重传丢弃，RESP 空）
+SPOOF_PORT4, SPOOF_PORT5, SPOOF_PORT6 = 55558, 55559, 55560
+
+
+def fw_write(mode, ips):
+    # 每次重读 config 再写：管理台/自愈可能已热更过端口配置，不能拿旧快照整个盖掉
+    c = json.load(open(CONFIG_PATH, encoding='utf-8'))
+    fw = {'mode': mode, 'blacklist': [], 'whitelist': []}
+    if mode in ('blacklist', 'whitelist'):
+        fw[mode] = list(ips)   # 黑白两份名单各管各的（2026-12-11 迁形）
+    c['firewall'] = fw
+    with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
+        json.dump(c, f, ensure_ascii=False)
+
+
+print('--- PHASE 10: firewall enforcement ---')
+fw_write('blacklist', [CLIENT])
+time.sleep(10)   # redirector 5s 配置轮询热更
+resp4 = spoof_get(SPOOF_PORT4, '')
+print('RESP4 (blacklisted external):', resp4[:80])
+_fb_local = True
+try:
+    urllib.request.urlopen('http://127.0.0.1:%d/' % LISTEN, timeout=5).read(16)
+except urllib.error.HTTPError:
+    pass   # 认证跳转/4xx = 防火墙放行（网关层行为）
+except Exception as _e:
+    _fb_local = False
+    print('blacklist local control:', _e)
+verdicts['firewall_blacklist_deny'] = (resp4 == b'') and _fb_local
+
+fw_write('whitelist', ['203.0.113.9'])
+time.sleep(10)
+resp5 = spoof_get(SPOOF_PORT5, '')
+print('RESP5 (external not in whitelist):', resp5[:80])
+verdicts['firewall_whitelist_deny'] = resp5 == b''
+
+fw_write('whitelist', ['203.0.113.9', CLIENT])
+time.sleep(10)
+resp6 = spoof_get(SPOOF_PORT6, '')
+print('RESP6 (external in whitelist):', resp6[:100])
+verdicts['firewall_whitelist_allow'] = b'HTTP/1.1 302' in resp6
+
+fw_write('off', [])
+
+# 访问日志同址哨兵（2026-12-11 装机教训：access 日志曾劈成 logs/ 与 src/logs/ 两个文件，
+# 用户访问行藏在 src 里，看日志的人一条访问都看不到 = "不能正常运作"）
+import glob as _glob
+_acc_files = set()
+_acc_rows = _adm_rows = 0
+_acc_ips = set()
+_ip_pairs = []
+_dual_rows = []
+for _f in _glob.glob(os.path.join(DST, '**', 'access-*.log'), recursive=True):
+    for _ln in open(_f, encoding='utf-8', errors='replace').read().splitlines():
+        if not _ln.startswith('{'):
+            continue
+        try:
+            _o = json.loads(_ln)
+        except Exception:
+            continue
+        if _o.get('event') in ('access', 'ws', 'login', 'admin'):
+            _acc_files.add(_f)
+            if _o.get('event') == 'admin':
+                _adm_rows += 1
+            else:
+                _acc_rows += 1
+                _acc_ips.add(_o.get('client_ip') or '')
+                _ip_pairs.append((_o.get('client_ip') or '', str(_o.get('xff') or '')))
+        _dual_rows.append(_o)
+verdicts['access_log_rows'] = _acc_rows >= 1 and _adm_rows >= 1
+verdicts['access_log_one_file'] = len(_acc_files) == 1
+# ts=时区符号+时间（2026-12-12 杨总定格式：UTC+8 2026-12-12 00:15:42），Python/JS 双写入口同款；防回潮锚
+_ts_ok = len(_dual_rows) >= 1
+for _o in _dual_rows:
+    _t = str(_o.get('ts') or '')
+    _part = _t.split(' ', 1)
+    if not (_t.startswith('UTC') and len(_t) > 4 and _t[3] in '+-'
+            and len(_part) == 2 and len(_part[1]) == 19):
+        _ts_ok = False
+verdicts['access_ts_local_format'] = _ts_ok
+# ts 必须是首键（2026-12-12 杨总：时间放日志记录最前面）；冻结态实测双写入口；防回潮锚
+verdicts['access_ts_first'] = len(_dual_rows) >= 1 and all(list(_o.keys())[0] == 'ts' for _o in _dual_rows)
+# 外部客户端 IP 必须如实落日志（2026-12-11 杨总报"不能正确捕获用户 ip"：此前考场只数行数
+# 没验过外部 IP 口径；spoof 的 192.0.2.55=伪造外部客户端，其行 client_ip 必须就是它）
+verdicts['access_client_ip_external'] = '192.0.2.55' in _acc_ips
+# 真实客户端 IP 口径（2026-12-11 杨总："访客日志要客户端 IP"）：① 回环+XFF→记 XFF 首跳访客 IP；
+# ② 外部直连伪造 XFF 不采纳（防冒充），client_ip 仍是 socket 对端
+verdicts['xff_promoted_local_proxy'] = any(c == '203.0.113.9' and x.startswith('203.0.113.9') for c, x in _ip_pairs)
+verdicts['xff_spoof_rejected_external'] = (any(c == '192.0.2.55' and x.startswith('8.8.8.8') for c, x in _ip_pairs)
+                                          and not any(c == '8.8.8.8' for c, x in _ip_pairs))
+# 双 IP 列（2026-12-11 杨总"记录访客的内网ip和公网ip，两个同时存在"）：公网来源=public_ip 来源+lan_ip 空；
+# 内网来源=lan_ip 来源+public_ip 出口公网（config.public_egress_ip，同 NAT 共享）
+_dual_pub = [o for o in _dual_rows if o.get('client_ip') == '192.0.2.55']
+_dual_priv = [o for o in _dual_rows if o.get('client_ip') == '127.0.0.1']
+verdicts['dual_ip_fields'] = (
+    bool(_dual_pub) and all(o.get('public_ip') == '192.0.2.55' and o.get('lan_ip') == '' for o in _dual_pub)
+    and bool(_dual_priv)
+    and all(o.get('lan_ip') == '127.0.0.1' and o.get('public_ip') == '198.51.100.250' for o in _dual_priv))
+print('dual-IP rows: pub=%d priv=%d' % (len(_dual_pub), len(_dual_priv)))
+# 防火墙拦截行（event:firewall）：与访问行同文件同格式（冻结形态防劈文件 + 紧凑/ts 收尾回归哨兵；
+# 紧凑格式的字面匹配故意带引号无空格——谁把格式改回带空格，这里就红）
+_fw_rows = [o for o in _dual_rows if o.get('event') == 'firewall']
+_fw_files = set()
+for _f in _glob.glob(os.path.join(DST, '**', 'access-*.log'), recursive=True):
+    if any('"event":"firewall"' in _ln for _ln in open(_f, encoding='utf-8', errors='replace').read().splitlines()):
+        _fw_files.add(_f)
+verdicts['firewall_log'] = (any(o.get('ip') == '192.0.2.55' and o.get('action') == 'deny'
+                                and o.get('mode') in ('blacklist', 'whitelist') for o in _fw_rows)
+                            and bool(_fw_rows) and all(list(o.keys())[0] == 'ts' for o in _fw_rows)
+                            and bool(_fw_files) and _fw_files.issubset(_acc_files))
+print('firewall rows: %d files: %s' % (len(_fw_rows), sorted(_fw_files)))
+print('access-log rows(access/admin): %d/%d files: %s' % (_acc_rows, _adm_rows, sorted(_acc_files)))
+print('access-log client_ips: %s (external 192.0.2.55 captured: %s)' % (sorted(_acc_ips), '192.0.2.55' in _acc_ips))
+# UI 更名哨兵（2026-12-11 杨总：内网模式→本地模式）：装机页面必须带新名、绝无旧名
+import io
+_ui = ''
+for _p in (os.path.join(DST, 'src', 'pages', 'admin.html'), os.path.join(DST, 'pages', 'admin.html')):
+    if os.path.exists(_p):
+        _ui = open(_p, encoding='utf-8', errors='replace').read()
+        break
+verdicts['ui_mode_rename'] = ('本地模式' in _ui) and ('内网模式' not in _ui) and ('Local mode' in _ui) and ('Intranet' not in _ui)
+print('ui_mode_rename: %s (admin.html found: %s)' % (verdicts['ui_mode_rename'], bool(_ui)))
+
+# 收帘：见文件头 flush_admin_tabs（精确标题循环全关 + atexit 崩溃兜底 + FLUSH_FAIL 明报）
+flush_admin_tabs()
 
 print('VERDICTS:', json.dumps(verdicts))
 

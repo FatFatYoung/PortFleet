@@ -9,6 +9,8 @@ src/gateway.db-*
 src/auth_state.json
 src/admin_port_state.json
 src/shadow_map.json
+src/shadow_realloc_request.json
+src/logs/
 src/certs/
 
 # python

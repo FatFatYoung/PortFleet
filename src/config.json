@@ -1,1 +1,13 @@
-{"version": "1.0.0.0", "admin_host": "0.0.0.0", "admin_port": 28765, "session_hours": 4, "admin_session_hours": 12, "cookie_name": "portfleet_token", "auth_rotate_minutes": 30, "ui_lang": "en", "gateway_ports": []}
+{
+  "version": "1.1.0.0",
+  "admin_host": "0.0.0.0",
+  "admin_port": 28765,
+  "session_hours": 4,
+  "admin_session_hours": 12,
+  "cookie_name": "portfleet_token",
+  "auth_rotate_minutes": 30,
+  "ui_lang": "en",
+  "gateway_ports": [],
+  "public_egress_ip": "8.146.228.176",
+  "public_egress_ip_auto": "8.146.228.176"
+}

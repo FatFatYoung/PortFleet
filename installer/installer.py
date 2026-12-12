@@ -6,7 +6,7 @@
 """
 import os, sys, time, zipfile, subprocess, ctypes, json
 
-VERSION = '1.0.0.0'
+VERSION = '1.1.0.0'
 CREATE_NO_WINDOW = 0x08000000
 
 STR = {
@@ -255,11 +255,25 @@ def uninstall_steps(step, T):
 
 # ---------- 界面 ----------
 
+def set_window_icon(root):
+    """窗口标题+任务栏图标 = 项目 logo（icon.ico）。
+    不设则 Tk 自带默认羽毛图标写 WM_SETICON，标题栏/任务栏两处都会顶掉 exe 嵌入的 logo
+    （2026-12-11 杨总截图指出）。优先打包内的 icon.ico（_MEIPASS/源码目录），
+    兜底从自身 exe 提取嵌入图标；图标只是门面，失败绝不影响安装主流程。"""
+    try:
+        base = sys._MEIPASS if getattr(sys, 'frozen', False) else os.path.dirname(os.path.abspath(__file__))
+        ico = os.path.join(base, 'icon.ico')
+        root.iconbitmap(default=ico if os.path.exists(ico) else sys.executable)
+    except Exception:
+        pass
+
+
 def choose_lang():
     """首屏：语言选择（English 默认 / 简体中文）"""
     import tkinter as tk
     root = tk.Tk()
     root.title('PortFleet Installer')
+    set_window_icon(root)
     root.geometry('360x190')
     root.resizable(False, False)
     root.attributes('-topmost', True)
@@ -276,9 +290,20 @@ def choose_lang():
         chosen['lang'] = var.get()
         root.destroy()
 
-    tk.Button(root, text='OK / 确定', width=12, command=ok).pack(pady=14)
+    def cancel():
+        # 用户主动取消：静默退出安装（窗口 X 等效取消）
+        chosen['cancelled'] = True
+        root.destroy()
+
+    btns = tk.Frame(root)
+    btns.pack(pady=14)
+    tk.Button(btns, text='OK / 确定', width=12, command=ok).pack(side='left', padx=6)
+    tk.Button(btns, text='Cancel / 取消', width=12, command=cancel).pack(side='left', padx=6)
+    root.protocol('WM_DELETE_WINDOW', cancel)
     close_splash()
     root.mainloop()
+    if chosen.get('cancelled'):
+        sys.exit(0)
     return chosen['lang']
 
 
@@ -287,6 +312,7 @@ def run_window(mode, lang):
     T = STR[lang]
     root = tk.Tk()
     root.title(T['win_install'] if mode == 'install' else T['win_uninstall'])
+    set_window_icon(root)
     root.geometry('520x340')
     root.resizable(False, False)
     # 新窗口常被压在前台窗口后面（前台锁），先置顶保证可见，5 秒后恢复正常层级

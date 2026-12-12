@@ -4,10 +4,12 @@
 升级保 config.json / gateway.db / 自启任务 / WinDivert 驱动
 """
 import os, sys, json, time, shutil, hashlib, urllib.request, subprocess, ctypes
+from admin import T   # 用户可见文案双语化（2026-12-12 杨总"肯定都要双语化"）；仅被 admin 懒加载，无环
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, 'src', 'config.json')
-VERSION = '1.0.0.0'
+VERSION = '1.1.0.0'
+MIRROR_BASE = 'https://fatfatyoung.github.io/PortFleet/'   # 官网镜像（2026-12-12 杨总定案：镜像优先、Releases 兜底）
 CHECK_CACHE = {'ts': 0, 'result': None}
 CHECK_INTERVAL = 300   # 本地缓存 5 分钟（管理页 60s 轮询也被缓存压住，不打爆 GitHub）
 
@@ -40,7 +42,7 @@ def check_update(force=False):
         return CHECK_CACHE['result']
     repo = load_config().get('update_repo', '')
     if not repo:
-        res = {'has_update': False, 'error': '未配置 update_repo'}
+        res = {'has_update': False, 'error': T('未配置 update_repo', 'update_repo is not configured')}
     else:
         try:
             rel = _get('https://api.github.com/repos/%s/releases/latest' % repo)
@@ -59,10 +61,11 @@ def check_update(force=False):
                 'version': remote, 'body': rel.get('body', ''),
                 'asset_name': (asset or {}).get('name', ''),
                 'asset_url': (asset or {}).get('browser_download_url', ''),
+                'mirror_url': (MIRROR_BASE + asset['name']) if asset and asset.get('name') else '',
                 'digest': digest.replace('sha256:', ''),
             }
         except Exception as e:
-            res = {'has_update': False, 'error': '检查更新失败: %s' % e}
+            res = {'has_update': False, 'error': T('检查更新失败: %s', 'Update check failed: %s') % e}
     CHECK_CACHE['ts'] = now
     CHECK_CACHE['result'] = res
     return res
@@ -87,31 +90,46 @@ def do_update():
     """四重验包 + 副本换手续 + 失败回滚。返回 (ok, msg)"""
     info = check_update()
     if not info.get('has_update'):
-        return False, '没有可用更新'
+        return False, T('没有可用更新', 'No update available')
     if not info.get('asset_url'):
-        return False, '更新包缺失'
+        return False, T('更新包缺失', 'Update package missing')
     if not _is_admin():
-        return False, '升级需要管理员权限'
+        return False, T('升级需要管理员权限', 'Administrator rights required to update')
     work = os.path.join(BASE_DIR, '_update_tmp')
     os.makedirs(work, exist_ok=True)
     pkg = os.path.join(work, info['asset_name'] or 'update.zip')
     try:
-        urllib.request.urlretrieve(info['asset_url'], pkg)
-        # 四重验包：大小>0、下载完整、digest 匹配、zip 可读
-        if os.path.getsize(pkg) == 0:
-            return False, '下载包为空'
-        if info.get('digest'):
-            got = _sha256(pkg)
-            if got.lower() != info['digest'].lower():
-                return False, '校验失败（哈希不符），已放弃升级'
+        # 双源下载：官网镜像优先、Releases 兜底；每源都过"大小>0 + digest 验真"，验不过换源再试，全不过拒装
+        srcs = [u for u in (info.get('mirror_url'), info.get('asset_url')) if u]
+        err = None
+        downloaded = False
+        for u in srcs:
+            try:
+                urllib.request.urlretrieve(u, pkg)
+            except Exception as e:
+                err = e
+                continue
+            if os.path.getsize(pkg) == 0:
+                err = RuntimeError('empty package')
+                continue
+            if info.get('digest') and _sha256(pkg).lower() != info['digest'].lower():
+                err = RuntimeError('hash mismatch')
+                continue
+            downloaded = True
+            break
+        if not downloaded:
+            if err is not None and 'hash mismatch' in str(err):
+                return False, T('校验失败（哈希不符），已放弃升级', 'Verification failed (hash mismatch). Update aborted.')
+            return False, T('下载失败: %s', 'Download failed: %s') % (err or '')
+        # 四重验包（前三重已随下载完成）：zip 可读
         if pkg.lower().endswith('.zip'):
             import zipfile
             if not zipfile.is_zipfile(pkg):
-                return False, '更新包损坏（不是有效 zip）'
+                return False, T('更新包损坏（不是有效 zip）', 'Update package is corrupted (not a valid zip)')
             with zipfile.ZipFile(pkg) as z:
                 bad = z.testzip()
                 if bad:
-                    return False, '更新包损坏: %s' % bad
+                    return False, T('更新包损坏: %s', 'Update package is corrupted: %s') % bad
                 # 备份关键数据 -> 解压 -> 恢复
                 backup = os.path.join(work, 'backup')
                 os.makedirs(backup, exist_ok=True)
@@ -139,13 +157,13 @@ def do_update():
                     else:
                         shutil.copy2(s, d)
         shutil.rmtree(work, ignore_errors=True)
-        return True, '升级到 %s 完成，重启服务后生效' % info.get('version')
+        return True, T('升级到 %s 完成，重启服务后生效', 'Updated to %s. Restart the service to apply.') % info.get('version')
     except Exception as e:
         try:
             shutil.rmtree(work, ignore_errors=True)
         except Exception:
             pass
-        return False, '升级失败: %s' % e
+        return False, T('升级失败: %s', 'Update failed: %s') % e
 
 
 if __name__ == '__main__':
