@@ -143,24 +143,34 @@ class TestSpawnApplier(_Base):
         os.makedirs(updater.WORK_DIR, exist_ok=True)
         captured = {}
 
-        def fake_popen(argv, **kw):
-            captured['argv'] = argv
-            captured['kw'] = kw
+        def fake_run(argv, **kw):
+            captured.setdefault('runs', []).append(list(argv))
+            class _R:
+                returncode = 0
+                stdout = b''
+            return _R()
 
         old_exe = _sys.executable
-        old_popen = updater.subprocess.Popen
+        old_run = updater.subprocess.run
         try:
             _sys.executable = fake_exe
-            updater.subprocess.Popen = fake_popen
+            updater.subprocess.run = fake_run
             ok, msg = updater._spawn_applier(os.path.join(self._tmp, 'tree.zip'), '9.9.9.9')
         finally:
             _sys.executable = old_exe
-            updater.subprocess.Popen = old_popen
+            updater.subprocess.run = old_run
         self.assertTrue(ok, msg)
         self.assertTrue(os.path.exists(os.path.join(updater.WORK_DIR, 'pf-apply.exe')))
         self.assertTrue(os.path.exists(os.path.join(updater.WORK_DIR, '_internal', 'marker.txt')))
-        self.assertEqual(captured['argv'][1], '--apply-update')
-        self.assertEqual(captured['kw']['env']['PF_APP_DIR'], updater.APP_DIR)
+        # 副本走一次性计划任务拉起（脱离父子链），bat 带 PF_APP_DIR + --apply-update 参数
+        with open(os.path.join(updater.WORK_DIR, 'pf-apply.bat'), encoding='utf-8') as f:
+            bat = f.read()
+        self.assertIn('PF_APP_DIR', bat)
+        self.assertIn('--apply-update', bat)
+        self.assertIn('tree.zip', bat)
+        cmds = [' '.join(a) for a in captured['runs']]
+        self.assertTrue(any('schtasks' in c and '/create' in c and 'PF_APPLY' in c for c in cmds))
+        self.assertTrue(any('schtasks' in c and '/run' in c and 'PF_APPLY' in c for c in cmds))
 
 
 class TestStaleHeal(_Base):

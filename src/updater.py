@@ -543,11 +543,18 @@ def _spawn_applier(tree, target):
         return False, T('升级执行副本创建失败: %s', 'Cannot create updater copy: %s') % last
     out = open(os.path.join(WORK_DIR, 'apply.log'), 'a', encoding='utf-8', errors='replace')
     try:
-        env = dict(os.environ)
-        env['PF_APP_DIR'] = APP_DIR
-        subprocess.Popen([copy, '--apply-update', tree, target], cwd=WORK_DIR, env=env,
-                         creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
-                         stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        # 走一次性计划任务拉起（installer._relaunch_elevated 同款）：副本若直接 Popen，
+        # 是 admin 组件的子进程——换手续停服时组件退出，副本被父子链一路收走（2026-12-13 真机实测死因）。
+        # 任务跑 SYSTEM，彻底脱离父子链/job/控制台。
+        bat = os.path.join(WORK_DIR, 'pf-apply.bat')
+        with open(bat, 'w', encoding='utf-8') as f:
+            f.write('@echo off\r\nset "PF_APP_DIR=%s"\r\n"%s" --apply-update "%s" "%s"\r\n'
+                    'schtasks /delete /tn "PF_APPLY" /f\r\n' % (APP_DIR, copy, tree, target))
+        subprocess.run(['schtasks', '/create', '/tn', 'PF_APPLY', '/tr', bat,
+                        '/sc', 'once', '/st', '23:59', '/ru', 'SYSTEM', '/rl', 'highest', '/f'],
+                       creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=60)
+        subprocess.run(['schtasks', '/run', '/tn', 'PF_APPLY'],
+                       creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=60)
     finally:
         out.close()
     return True, T('升级已开始，完成后自动生效', 'Update started; it will take effect automatically.')
@@ -582,8 +589,9 @@ def update_download():
         downloaded = False
         for src in srcs:
             try:
+                # socket 级读超时 120s：连接卡死及时换源/报错（1800s 是把"总时长"误当"单次读超时"，卡住会干等半小时）
                 req = urllib.request.Request(src, headers={'User-Agent': 'PortFleet'})
-                with _urlopen(req, timeout=1800) as r, open(pkg, 'wb') as f:
+                with _urlopen(req, timeout=120) as r, open(pkg, 'wb') as f:
                     try:
                         total = int((getattr(r, 'headers', None) or {}).get('Content-Length') or 0)
                     except Exception:
