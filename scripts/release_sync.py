@@ -57,12 +57,16 @@ if fixed != body:
     print('release body SHA line refreshed')
 
 pub_date = (rel.get('published_at') or '')[:10] or datetime.date.today().isoformat()
+notes = fixed
+# keep the download-verification line present in latest.json notes (mirrors release_mirror.py format)
+if not re.search(r'SHA-256:\s*[0-9a-fA-F]{64}', notes):
+    notes = notes.rstrip() + '\n\nVerify the download - SHA-256: ' + sha
 latest = {
     'schema': 1,
     'name': 'PortFleet',
     'version': version,
     'pub_date': pub_date,
-    'notes': fixed,
+    'notes': notes,
     'downloads': [{
         'os': 'windows',
         'arch': 'x64',
