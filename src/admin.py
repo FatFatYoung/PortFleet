@@ -15,7 +15,7 @@ DB_PATH = os.path.join(BASE_DIR, 'gateway.db')
 PAGES_DIR = os.path.join(BASE_DIR, 'pages')
 AUTH_STATE_PATH = os.path.join(BASE_DIR, 'auth_state.json')
 ADMIN_STATE_PATH = os.path.join(BASE_DIR, 'admin_port_state.json')
-VERSION = '1.1.0.0'
+VERSION = '1.1.1.0'
 
 LOG_TAG = 'admin'
 LOG_DIR = os.path.join(os.path.dirname(sys.executable) if getattr(sys, 'frozen', False)
@@ -1016,9 +1016,47 @@ def admin_update_run():
         return jsonify(ok=False, error='unauthorized'), 401
     sys.path.insert(0, BASE_DIR)
     import updater
-    ok, msg = updater.do_update()
+    ok, msg = updater.start_update()   # 后台线程跑完整升级，进度走 update-progress 轮询
     admin_audit('update_install', ok=bool(ok), detail=str(msg)[:200])
+    if ok:
+        def _watch_update():
+            # 完成补记审计；换手续重启窗口期 admin 会断，能记就记（不假装一定记上）
+            for _ in range(1800):
+                time.sleep(1)
+                try:
+                    p = updater.progress()
+                except Exception:
+                    return
+                if p.get('stage') in ('done', 'error'):
+                    admin_audit('update_install', ok=(p.get('stage') == 'done'),
+                                detail=str(p.get('msg', ''))[:200])
+                    return
+        threading.Thread(target=_watch_update, daemon=True).start()
     return jsonify(ok=ok, msg=msg)
+
+
+@app.route('/api/admin/update-progress', methods=['GET'])
+def admin_update_progress():
+    if not require_admin():
+        return jsonify(ok=False, error='unauthorized'), 401
+    sys.path.insert(0, BASE_DIR)
+    import updater
+    return jsonify(ok=True, **updater.progress())
+
+
+@app.route('/api/admin/update-skip', methods=['POST'])
+def admin_update_skip():
+    if not require_admin():
+        return jsonify(ok=False, error='unauthorized'), 401
+    sys.path.insert(0, BASE_DIR)
+    import updater
+    data = request.get_json(force=True, silent=True) or {}
+    ver = str(data.get('version') or '')
+    if not ver:
+        return jsonify(ok=False, error='missing version')
+    updater.skip_version(ver)
+    admin_audit('update_skip', ok=True, detail=ver)
+    return jsonify(ok=True)
 
 
 @app.route('/api/admin/config', methods=['POST'])
@@ -1209,6 +1247,19 @@ def run_admin():
                 print('[admin] fallback sweep error:', e)
     threading.Thread(target=_discover_egress_ip, daemon=True).start()
     threading.Thread(target=presence_loop, daemon=True).start()
+
+    def auto_update_check():
+        # 自动检测三件套之一：启动 30s 首查 + 之后每 4h 复查（force 绕缓存）
+        time.sleep(30)
+        while True:
+            try:
+                sys.path.insert(0, BASE_DIR)
+                import updater
+                updater.check_update(force=True)
+            except Exception as e:
+                print('[admin] auto update check error:', e)
+            time.sleep(4 * 3600)
+    threading.Thread(target=auto_update_check, daemon=True).start()
     while True:
         time.sleep(3600)
 
