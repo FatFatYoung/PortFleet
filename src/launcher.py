@@ -11,6 +11,9 @@ SRC_DIR = os.path.join(BASE_DIR, 'src')
 if FROZEN:
     SRC_DIR = os.path.join(os.path.dirname(sys.executable), 'src')
 APP_DIR = os.path.dirname(sys.executable) if FROZEN else BASE_DIR
+if os.environ.get('PF_APP_DIR'):   # 换手续副本（pf-apply.exe 住在 pf_update\）显式认装机目录，路径基不跟 exe 走
+    APP_DIR = os.environ['PF_APP_DIR']
+    SRC_DIR = os.path.join(APP_DIR, 'src')
 LOG_DIR = os.path.join(APP_DIR, 'logs')
 STOP_FILE = os.path.join(APP_DIR, 'portfleet.stop')
 CONFIG_PATH = os.path.join(SRC_DIR, 'config.json')
