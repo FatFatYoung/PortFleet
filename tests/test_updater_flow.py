@@ -18,6 +18,27 @@ import updater  # noqa: E402
 
 ORIG_GET = updater._get
 ORIG_LOAD = updater.load_config
+ORIG_URLOPEN = updater._urlopen
+ORIG_ADMIN = updater._is_admin
+ORIG_RESOLVE = updater._resolve_tree_pkg
+
+
+class _FakeResp:
+    def __init__(self, data):
+        self._data = data
+        self.headers = {'Content-Length': str(len(data))}
+
+    def read(self, n):
+        if not self._data:
+            return b''
+        out, self._data = self._data[:n], self._data[n:]
+        return out
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
 
 REAL_INSTALLER = os.path.join(ROOT, 'docs', 'PortFleet.exe')
 REAL_NEW_INSTALLER = os.path.join(ROOT, 'dist', 'PortFleet.exe')
@@ -51,30 +72,60 @@ class _Base(unittest.TestCase):
 
 
 class TestSkipAndBusy(_Base):
+    """既定状态机语义：snapshot 字段 / skipped 列表 / 两步下载安装 / 忙守卫"""
+
     def _fake_check(self):
-        updater._get = lambda url: {'tag_name': 'v9.9.9.9', 'body': 'notes', 'assets': []}
+        updater._get = lambda url: {'tag_name': 'v9.9.9.9', 'body': 'notes', 'assets': [
+            {'name': 'PortFleet.exe', 'browser_download_url': 'https://x/PortFleet.exe',
+             'digest': '', 'size': 7}]}
         updater.load_config = lambda: {'update_repo': 'x/y'}
+
+    def tearDown(self):
+        updater._urlopen = ORIG_URLOPEN
+        updater._is_admin = ORIG_ADMIN
+        updater._resolve_tree_pkg = ORIG_RESOLVE
+        super(TestSkipAndBusy, self).tearDown()
 
     def test_skip_persist_and_flag(self):
         self._fake_check()
         r = updater.check_update(force=True)
-        self.assertFalse(r.get('skipped'))
+        self.assertTrue(r['has_update'])
+        self.assertEqual(updater.snapshot()['state'], 'available')
         updater.skip_version('v9.9.9.9')
         r = updater.check_update(force=True)
-        self.assertTrue(r.get('skipped'))
-        self.assertEqual(updater.load_state().get('skip'), 'v9.9.9.9')
+        self.assertFalse(r['has_update'])
+        self.assertEqual(updater.snapshot()['state'], 'idle')
+        self.assertIn('9.9.9.9', updater.snapshot()['skipped'])
+        self.assertEqual(updater.load_state().get('skipped'), ['9.9.9.9'])
 
-    def test_progress_and_busy(self):
-        updater._set('download', 42, 'hello')
-        p = updater.progress()
-        self.assertEqual(p['stage'], 'download')
-        self.assertEqual(p['pct'], 42)
+    def test_busy_guard(self):
+        self._fake_check()
+        updater.check_update(force=True)
+        updater._upd_set(state='downloading')
         self.assertTrue(updater._busy())
-        ok, msg = updater.start_update()
-        self.assertFalse(ok)   # 忙时不重复发起
-        updater._set('done', 100, 'ok', last=True)
+        ok, msg = updater.update_download()
+        self.assertFalse(ok)   # 忙时不重复下载
+        updater._upd_set(state='idle', checkedAt=0)
         self.assertFalse(updater._busy())
-        self.assertEqual(updater.load_state()['last']['stage'], 'done')
+
+    def test_two_phase_download_install(self):
+        self._fake_check()
+        updater._is_admin = lambda: True
+        updater._resolve_tree_pkg = lambda pkg: pkg
+        updater._urlopen = lambda req, timeout=None: _FakeResp(b'FAKEPKG')
+        ok, msg = updater.update_download()
+        self.assertTrue(ok, msg)
+        snap = updater.snapshot()
+        self.assertEqual(snap['state'], 'ready')
+        self.assertEqual(snap['latest'], '9.9.9.9')
+        self.assertEqual(snap['current'], updater.VERSION)
+        ok, msg = updater.update_install(applier=lambda pkg, ver: (True, 'installed'))
+        self.assertTrue(ok, msg)
+        snap = updater.snapshot()
+        self.assertEqual(snap['state'], 'installing')
+        self.assertEqual(snap['lastResult'], 'installing')
+        self.assertEqual(snap['lastTo'], '9.9.9.9')
+        self.assertEqual(snap['lastError'], '')
 
 
 class TestApplyZip(_Base):
