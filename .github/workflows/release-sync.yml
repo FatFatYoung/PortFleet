@@ -1,0 +1,29 @@
+name: Release sync
+on:
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Sync latest.json + mirror package
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: python3 scripts/release_sync.py
+      - name: Commit and push (plain, no force - old package commits stay for manual cleanup)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/latest.json docs/PortFleet.exe
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git commit -m "Sync mirror: ${RELEASE_TAG:-manual-dispatch}"
+          git push origin main
