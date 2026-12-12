@@ -109,16 +109,28 @@
 <div class="login-mask" id="upd-mask" style="display:none">
   <div class="login-box">
     <h2 data-i18n="upd_found">发现新版本</h2>
-    <div style="text-align:center;font-size:16px;color:#e2e8f0;margin:4px 0 20px"><b id="upd-ver">-</b></div>
+    <div style="text-align:center;font-size:16px;color:#e2e8f0;margin:4px 0 8px"><b id="upd-ver">-</b></div>
+    <div id="upd-notes-wrap" style="display:none;max-height:110px;overflow:auto;background:#0b1424;border:1px solid #22314a;border-radius:8px;padding:10px;margin:0 0 14px;font-size:12px;color:#94a3b8;white-space:pre-wrap"><div id="upd-notes"></div></div>
+    <div id="upd-prog-wrap" style="display:none;margin:0 0 14px">
+      <div style="height:10px;background:#22314a;border-radius:999px;overflow:hidden"><div id="upd-prog" style="height:100%;width:0%;background:#3b82f6;transition:width .4s"></div></div>
+      <div class="muted" id="upd-prog-msg" style="margin-top:6px;font-size:12px"></div>
+    </div>
     <div class="row" style="margin-top:0">
       <button style="flex:1" onclick="doUpdate()" data-i18n="upd_now">立即更新</button>
       <button class="red" style="flex:1;background:#475569" onclick="$('upd-mask').style.display='none'" data-i18n="upd_later">稍后</button>
+      <button class="red" style="flex:1;background:#475569" onclick="skipVersion()" data-i18n="upd_skip">跳过此版本</button>
     </div>
   </div>
 </div>
 
+<div id="upd-banner" style="display:none;background:#1d4ed8;color:#fff;text-align:center;padding:8px 12px;font-size:13px">
+  <span id="upd-banner-txt"></span>
+  <button style="margin-left:12px;padding:3px 12px;font-size:12px" onclick="openUpd()" data-i18n="upd_view">查看更新</button>
+  <button style="margin-left:6px;padding:3px 12px;font-size:12px;background:#475569" onclick="skipVersion()" data-i18n="upd_skip">跳过此版本</button>
+</div>
+
 <div class="top">
-  <h1>PortFleet <span class="ver" id="ver" onclick="manualCheck()" data-i18n-tip="tip_check">v{{VERSION}}</span></h1>
+  <h1>PortFleet <span class="ver" id="ver" onclick="manualCheck()" data-i18n-tip="tip_check">v{{VERSION}}</span><span id="ver-dot" style="display:none;width:8px;height:8px;border-radius:50%;background:#f59e0b;vertical-align:middle;margin-left:6px"></span></h1>
   <div class="tabs">
     <a id="tab-status" class="on" onclick="showTab('status')" data-i18n="tab_status">运行状态</a>
     <a id="tab-ports" onclick="showTab('ports')" data-i18n="tab_ports">端口管理</a>
@@ -385,7 +397,10 @@ const I18N = {
     'checking': 'Checking for updates...', 'check_failed': 'Update check failed',
     'up_to_date': 'You are up to date',
     'upd_found': 'New version available', 'upd_now': 'Update now', 'upd_later': 'Later',
-    'upd_running': 'Updating...',
+    'upd_running': 'Updating...', 'upd_skip': 'Skip this version', 'upd_skipped': 'This version skipped',
+    'upd_notes': 'Release notes', 'upd_dl': 'Downloading update...', 'upd_apply': 'Installing update...',
+    'upd_done': 'Update complete, refreshing...', 'upd_banner': 'New version %s available (current %s)',
+    'upd_view': 'View update', 'upd_starting': 'Starting update...',
     'prompt_reset': 'Set a new password for %s:',
     'tip_check': 'Click to check for updates',
     'rotate_now': 'Rotate now'
@@ -437,7 +452,10 @@ const I18N = {
     'checking': '正在检查更新…', 'check_failed': '检查更新失败',
     'up_to_date': '已是最新版本',
     'upd_found': '发现新版本', 'upd_now': '立即更新', 'upd_later': '稍后',
-    'upd_running': '正在更新…',
+    'upd_running': '正在更新…', 'upd_skip': '跳过此版本', 'upd_skipped': '已跳过此版本',
+    'upd_notes': '更新说明', 'upd_dl': '正在下载更新…', 'upd_apply': '正在安装更新…',
+    'upd_done': '升级完成，正在刷新…', 'upd_banner': '发现新版本 %s（当前 %s）',
+    'upd_view': '查看更新', 'upd_starting': '正在开始升级…',
     'prompt_reset': '为 %s 设置新密码：',
     'tip_check': '点击检查更新',
     'rotate_now': '立即轮换'
@@ -660,6 +678,17 @@ async function adminLogout() {
   location.reload();
 }
 
+function showUpd(r) {
+  window._upd = r;
+  $('upd-ver').textContent = r.version || '-';
+  const txt = (r.body || '').trim();
+  $('upd-notes-wrap').style.display = txt ? 'block' : 'none';
+  $('upd-notes').textContent = txt;
+  $('upd-prog-wrap').style.display = 'none';
+  $('upd-mask').style.display = 'flex';
+  $('toast').style.display = 'none';
+}
+
 async function manualCheck() {
   toast(t('checking'));
   let r;
@@ -667,22 +696,77 @@ async function manualCheck() {
   catch (e) { toast(t('check_failed'), true); return; }
   if (!r.ok) { toast(r.error || t('check_failed'), true); return; }
   if (r.error) { toast(r.error, true); return; }
-  if (r.has_update) {
-    $('upd-ver').textContent = r.version || '-';
-    $('upd-mask').style.display = 'flex';
-    $('toast').style.display = 'none';
+  if (r.has_update && !r.skipped) {
+    showUpd(r);
   } else {
     window._latest = r.version || window._latest;
     toast(t('up_to_date'));
   }
 }
 
+async function updPoll() {
+  let r;
+  try { r = await api('/api/admin/update-check', {}); } catch (e) { return; }
+  if (!r || !r.ok || r.error) return;
+  const dot = $('ver-dot');
+  if (r.has_update && !r.skipped) {
+    window._upd = r;
+    $('upd-banner-txt').textContent = t('upd_banner').replace('%s', r.version || '?').replace('%s', $('ver').textContent);
+    $('upd-banner').style.display = 'block';
+    if (dot) dot.style.display = 'inline-block';
+  } else {
+    $('upd-banner').style.display = 'none';
+    if (dot) dot.style.display = 'none';
+  }
+}
+
+function openUpd() {
+  if (window._upd) showUpd(window._upd);
+  else manualCheck();
+}
+
+async function skipVersion() {
+  const v = (window._upd && window._upd.version) || '';
+  if (!v) return;
+  const r = await api('/api/admin/update-skip', {version: v});
+  if (r.ok) { toast(t('upd_skipped')); $('upd-mask').style.display = 'none'; updPoll(); }
+  else toast(r.error || t('toast_save_fail'), true);
+}
+
+let updProgTimer = null;
+async function updProgPoll() {
+  let p;
+  try { p = await api('/api/admin/update-progress'); } catch (e) { return; }  // 重启窗口期静默重试
+  if (!p || !p.ok) return;
+  const st = p.stage || 'idle';
+  const pct = Math.max(2, Math.min(100, p.pct || 0));
+  $('upd-prog').style.width = pct + '%';
+  $('upd-prog-msg').textContent = st === 'download' ? (t('upd_dl') + ' ' + (p.pct || 0) + '%')
+    : st === 'apply' ? t('upd_apply') : (p.msg || t('upd_apply'));
+  if (st === 'done' || st === 'error') {
+    clearInterval(updProgTimer); updProgTimer = null;
+    if (st === 'done') {
+      $('upd-prog').style.width = '100%';
+      toast(t('upd_done'));
+      setTimeout(() => location.reload(), 3000);
+    } else {
+      toast(p.msg || t('toast_save_fail'), true);
+      $('upd-prog-wrap').style.display = 'none';
+    }
+  }
+}
+
 async function doUpdate() {
   $('upd-mask').style.display = 'none';
-  toast(t('upd_running'));
-  const r = await api('/api/admin/update-run', {});
-  toast(r.msg || (r.ok ? t('toast_saved') : t('toast_save_fail')), !r.ok);
-  if (r.ok) setTimeout(() => location.reload(), 5000);
+  toast(t('upd_starting'));
+  let r;
+  try { r = await api('/api/admin/update-run', {}); } catch (e) { toast(t('toast_save_fail'), true); return; }
+  if (!r.ok) { toast(r.msg || t('toast_save_fail'), true); return; }
+  $('upd-prog-wrap').style.display = 'block';
+  $('upd-prog').style.width = '2%';
+  $('upd-prog-msg').textContent = t('upd_dl');
+  clearInterval(updProgTimer);
+  updProgTimer = setInterval(updProgPoll, 1000);
 }
 
 /* ===================== 状态/端口/用户 ===================== */
@@ -915,6 +999,8 @@ function fwSetMode() {
 applyLang(LANG);
 loadAll();
 setInterval(loadAll, 60000);
+updPoll();
+setInterval(updPoll, 60000);
 
 let _pwCb = null;
 function askAdminPw(cb) {

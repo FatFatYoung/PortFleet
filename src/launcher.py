@@ -16,7 +16,7 @@ STOP_FILE = os.path.join(APP_DIR, 'portfleet.stop')
 CONFIG_PATH = os.path.join(SRC_DIR, 'config.json')
 PY = sys.executable
 TASK_NAME = 'PortFleet'
-VERSION = '1.1.0.0'
+VERSION = '1.1.1.0'
 COMPONENTS = {'admin': 'admin', 'auth': 'authsvc', 'redirector': 'redirector'}
 CREATE_NO_WINDOW = 0x08000000
 CREATE_SUSPENDED = 0x00000004
@@ -483,6 +483,16 @@ if __name__ == '__main__':
         sys.exit(stop_service())
     elif '--uninstall' in args:
         sys.exit(uninstall())
+    elif '--apply-update' in args:
+        # 自动更新换手续执行人（updater 自身副本从装机目录外拉起，detached 跑完即走）
+        i = args.index('--apply-update')
+        pkg = args[i + 1] if len(args) > i + 1 else ''
+        target = args[i + 2] if len(args) > i + 2 else ''
+        sys.path.insert(0, SRC_DIR)
+        import updater
+        ok, msg = updater.apply_update(pkg, target)
+        log('apply-update pkg=%s target=%s -> %s: %s' % (pkg, target, ok, msg))
+        sys.exit(0 if ok else 1)
     else:
         auto_open = '--autostart' not in args
         if not is_admin():
