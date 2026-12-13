@@ -491,6 +491,15 @@ if __name__ == '__main__':
         i = args.index('--apply-update')
         pkg = args[i + 1] if len(args) > i + 1 else ''
         target = args[i + 2] if len(args) > i + 2 else ''
+        try:
+            import os as _os, time as _time
+            _lp = _os.path.join(_os.environ.get('PF_APP_DIR') or SRC_DIR, 'logs', 'update-apply.log')
+            _os.makedirs(_os.path.dirname(_lp), exist_ok=True)
+            with open(_lp, 'a', encoding='utf-8', errors='replace') as _f:
+                _f.write('%s applier started pkg=%s target=%s\n'
+                         % (_time.strftime('%Y-%m-%d %H:%M:%S'), pkg, target))
+        except Exception:
+            pass
         sys.path.insert(0, SRC_DIR)
         import updater
         try:

@@ -122,7 +122,8 @@ def _heal_stale():
     if u.get('state') in ('downloading', 'installing'):
         hb = u.get('hb') or u.get('installAt') or u.get('checkedAt') or 0
         if not hb or time.time() - hb > 1800:
-            msg = T('升级进程未完成', 'Update process did not complete')
+            msg = T('升级进程未完成（详见 logs\\launcher.log 与 logs\\update-apply.log）',
+                    'Update process did not complete (see logs\\launcher.log and logs\\update-apply.log)')
             _meta(result='failed', to=u.get('latest', ''), error=msg)
             _upd_set(state='failed', error=msg)
 
@@ -551,22 +552,49 @@ def _spawn_applier(tree, target):
             time.sleep(2)   # 杀软瞬锁/删除挂起：缓一下再试
     if last is not None:
         return False, T('升级执行副本创建失败: %s', 'Cannot create updater copy: %s') % last
-    out = open(os.path.join(WORK_DIR, 'apply.log'), 'a', encoding='utf-8', errors='replace')
+    logp = os.path.join(APP_DIR, 'logs', 'update-apply.log')   # 固定址日志：装机目录 logs\，客户机排障找得到（WORK_DIR 会被清理）
+
+    def _alog(m):
+        try:
+            os.makedirs(os.path.dirname(logp), exist_ok=True)
+            with open(logp, 'a', encoding='utf-8', errors='replace') as f:
+                f.write('%s %s\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), m))
+        except Exception:
+            pass
+
     try:
         # 走一次性计划任务拉起（installer._relaunch_elevated 同款）：副本若直接 Popen，
         # 是 admin 组件的子进程——换手续停服时组件退出，副本被父子链一路收走（2026-12-13 真机实测死因）。
-        # 任务跑 SYSTEM，彻底脱离父子链/job/控制台。
+        # 任务跑 SYSTEM，彻底脱离父子链/job/控制台。计划任务被禁（域策略/杀软）时 WMI 兜底。
         bat = os.path.join(WORK_DIR, 'pf-apply.bat')
         with open(bat, 'w', encoding='utf-8') as f:
-            f.write('@echo off\r\nset "PF_APP_DIR=%s"\r\n"%s" --apply-update "%s" "%s"\r\n'
-                    'schtasks /delete /tn "PF_APPLY" /f\r\n' % (APP_DIR, copy, tree, target))
-        subprocess.run(['schtasks', '/create', '/tn', 'PF_APPLY', '/tr', bat,
-                        '/sc', 'once', '/st', '23:59', '/ru', 'SYSTEM', '/rl', 'highest', '/f'],
-                       creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=60)
-        subprocess.run(['schtasks', '/run', '/tn', 'PF_APPLY'],
-                       creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=60)
+            f.write('@echo off\r\necho %%date%% %%time%% bat started >> "%s"\r\n'
+                    'set "PF_APP_DIR=%s"\r\n"%s" --apply-update "%s" "%s"\r\n'
+                    'echo %%date%% %%time%% bat done rc=%%errorlevel%% >> "%s"\r\n'
+                    'schtasks /delete /tn "PF_APPLY" /f\r\n'
+                    % (logp, APP_DIR, copy, tree, target, logp))
+        r1 = subprocess.run(['schtasks', '/create', '/tn', 'PF_APPLY', '/tr', bat,
+                             '/sc', 'once', '/st', '23:59', '/ru', 'SYSTEM', '/rl', 'highest', '/f'],
+                            creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=60)
+        _alog('schtasks create rc=%s' % r1.returncode)
+        r2 = subprocess.run(['schtasks', '/run', '/tn', 'PF_APPLY'],
+                            creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=60)
+        _alog('schtasks run rc=%s' % r2.returncode)
+        if r2.returncode != 0:
+            # 兜底：WMI Win32_Process.Create（脱离父子链/job，且不依赖计划任务服务）
+            ps1 = os.path.join(WORK_DIR, 'pf-apply.ps1')
+            with open(ps1, 'w', encoding='utf-8') as f:
+                f.write("Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
+                        "-Arguments @{CommandLine='cmd /c \"%s\"'} | Out-Null\n" % bat)
+            w = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1],
+                               creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=60)
+            _alog('wmi fallback rc=%s out=%s err=%s' % (w.returncode, (w.stdout or b'')[:120], (w.stderr or b'')[:200]))
+            if w.returncode != 0:
+                return False, T('升级执行人拉起失败（计划任务与 WMI 均失败，详见 logs\\update-apply.log）',
+                                'Failed to launch the updater (task scheduler and WMI both failed, see logs\\update-apply.log)')
     finally:
-        out.close()
+        pass
+    _alog('applier launched copy=%s tree=%s target=%s' % (copy, tree, target))
     return True, T('升级已开始，完成后自动生效', 'Update started; it will take effect automatically.')
 
 
