@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""updater 双源下载单测（2026-12-12 镜像优先、Releases 兜底）。
+"""updater 双源下载单测（2026-12-13 重申：GitHub 优先、镜像兜底）。
 mock 网络层（_urlopen / Releases API）断言：
-  镜像好→只用镜像；镜像网络挂→兜底 Releases；镜像坏包(hash)→兜底 Releases；
+  GitHub 好→只用 GitHub；GitHub 网络挂→兜底镜像；GitHub 坏包(hash)→兜底镜像；
   双坏包→拒装；双网络挂→下载失败；check_update 的 mirror_url 拼接。
 跑法：python tests/test_updater_mirror.py
 """
@@ -110,25 +110,25 @@ class TestDualSourceDownload(unittest.TestCase):
         ok, msg = updater.do_update(applier=lambda pkg, ver: (True, 'installed'))
         return ok, msg
 
-    def test_mirror_wins(self):
+    def test_github_wins(self):
         ok, msg = self._run(lambda u: GOOD)
         self.assertTrue(ok, msg)
-        self.assertEqual(self.calls, [updater.MIRROR_BASE + 'PortFleet.exe'])
+        self.assertEqual(self.calls, ['https://github.com/x/y/releases/download/v9/PortFleet.exe'])
 
-    def test_mirror_network_fail_falls_back(self):
+    def test_github_network_fail_falls_back_to_mirror(self):
         def behavior(u):
-            if 'github.io' in u:
-                raise IOError('mirror down')
+            if 'github.com' in u:
+                raise IOError('github down')
             return GOOD
         ok, msg = self._run(behavior)
         self.assertTrue(ok, msg)
         self.assertEqual(len(self.calls), 2)
-        self.assertIn('github.io', self.calls[0])
-        self.assertIn('github.com', self.calls[1])
+        self.assertIn('github.com', self.calls[0])
+        self.assertIn('github.io', self.calls[1])
 
-    def test_mirror_bad_hash_falls_back(self):
+    def test_github_bad_hash_falls_back_to_mirror(self):
         def behavior(u):
-            return BAD if 'github.io' in u else GOOD
+            return BAD if 'github.com' in u else GOOD
         ok, msg = self._run(behavior)
         self.assertTrue(ok, msg)
         self.assertEqual(len(self.calls), 2)
