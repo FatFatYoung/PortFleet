@@ -6,7 +6,7 @@
 """
 import os, sys, time, zipfile, subprocess, ctypes, json
 
-VERSION = '1.1.1.0'
+VERSION = '1.1.2.0'
 CREATE_NO_WINDOW = 0x08000000
 
 STR = {

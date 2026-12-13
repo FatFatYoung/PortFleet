@@ -6,7 +6,7 @@ OLD = '1.1.1.0'
 OLD_T = '1, 1, 1, 0'  # version_info.txt 的 filevers/prodvers 数字元组
 TARGET = sys.argv[1] if len(sys.argv) > 1 else '1.0.9.0'
 TARGET_T = ', '.join(TARGET.split('.'))
-FILES = ('src/updater.py', 'src/admin.py', 'src/launcher.py', 'version_info.txt')
+FILES = ('src/updater.py', 'src/admin.py', 'src/launcher.py', 'version_info.txt', 'installer/installer.py')
 for p in FILES:
     s = open(p, encoding='utf-8').read()
     if TARGET == OLD:
