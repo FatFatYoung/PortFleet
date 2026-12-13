@@ -533,6 +533,7 @@ def _spawn_applier(tree, target):
     """frozen：复制自身运行时整体到装机目录外的换手续副本，detached 拉起（副本不被停服清场收走）。
     装机形态 PortFleet.exe 是 onedir 布局：光拷 exe 会 'Failed to load Python DLL'（_internal 必须一起搬）；
     副本住在 pf_update 里路径基会漂，PF_APP_DIR 显式认回装机目录。"""
+    os.makedirs(WORK_DIR, exist_ok=True)   # 工作区被清（磁盘清理/手工）后自愈，否则 copy 直接 WinError 3
     copy = os.path.join(WORK_DIR, 'pf-apply.exe')
     last = None
     for _ in range(5):

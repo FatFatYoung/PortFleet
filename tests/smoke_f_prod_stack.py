@@ -393,6 +393,29 @@ except Exception as e:
     print('users_list_full:', e)
     verdicts['users_list_full'] = False
 
+# 2026-12-13 路由代差哨兵（事故：Release 烤进旧 admin.py，update-install 404，前端永卡 Installing）：
+# 新版路由组 = update-check 收 GET(200)、update-install/update-download 存在(GET 405 Allow: POST)。
+# 只探路由存在性（GET），不 POST 触发真下载/换装。
+try:
+    import urllib.error as _ue
+
+    def _route_probe(path):
+        _rq = urllib.request.Request('http://127.0.0.1:28765' + path, headers={'Cookie': _ck})
+        try:
+            return urllib.request.urlopen(_rq, timeout=8).status
+        except _ue.HTTPError as e:
+            return e.code
+
+    _rc_check = _route_probe('/api/admin/update-check')
+    _rc_install = _route_probe('/api/admin/update-install')
+    _rc_download = _route_probe('/api/admin/update-download')
+    print('update routes: check=%s install=%s download=%s (expect 200/405/405)' %
+          (_rc_check, _rc_install, _rc_download))
+    verdicts['update_api_routes'] = (_rc_check == 200 and _rc_install == 405 and _rc_download == 405)
+except Exception as e:
+    print('update_api_routes:', e)
+    verdicts['update_api_routes'] = False
+
 resp2 = spoof_get(SPOOF_PORT2, ('Cookie: %s\r\n' % cookie) if cookie else '', sniff_seconds=6)
 print('RESP2:', resp2[:120])
 verdicts['origin_reached'] = bool(ORIGIN_LOG)

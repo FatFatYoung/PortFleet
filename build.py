@@ -56,13 +56,27 @@ def assert_bundle_fresh():
         if isinstance(c, types.CodeType) and c.co_name == 'apply_update':
             bundle_ln = c.co_firstlineno
     src_ln = None
-    tree = ast.parse(open(os.path.join(SRC, 'updater.py'), encoding='utf-8').read())
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == 'apply_update':
-            src_ln = node.lineno
+
+    def _def_ln(tree, name):
+        # pyc co_firstlineno=装饰器首行（有装饰器时），ast FunctionDef.lineno=def 行——统一取装饰器首行
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == name:
+                return node.decorator_list[0].lineno if node.decorator_list else node.lineno
+        return None
+
+    src_ln = _def_ln(ast.parse(open(os.path.join(SRC, 'updater.py'), encoding='utf-8').read()), 'apply_update')
+    # admin 同款哨兵（2026-12-13 事故：v1.1.0.0 Release 烤进旧 admin.py，update-install 路由
+    # 在包里 404，前端点了按钮永卡 Installing）——admin_update_install 行号必须与源码一致
+    acode = marshal.loads(z.extract('admin', '.'))
+    abundle_ln = None
+    for c in acode.co_consts:
+        if isinstance(c, types.CodeType) and c.co_name == 'admin_update_install':
+            abundle_ln = c.co_firstlineno
+    asrc_ln = _def_ln(ast.parse(open(os.path.join(SRC, 'admin.py'), encoding='utf-8').read()), 'admin_update_install')
     os.remove(tmp)
     print('freshness: bundle apply_update@%s vs src@%s' % (bundle_ln, src_ln))
-    if bundle_ln != src_ln:
+    print('freshness: bundle admin_update_install@%s vs src@%s' % (abundle_ln, asrc_ln))
+    if bundle_ln != src_ln or abundle_ln != asrc_ln:
         print('BUILD FAIL: bundle code is STALE (pyc cache) - clean and rebuild')
         sys.exit(1)
 
