@@ -16,7 +16,7 @@ One account database, one admin console, one login gate for everything you manag
 
 - A **WinDivert driver** captures inbound TCP to every managed port and rewrites the destination to an internal shadow port — the packet never reaches the original listener while the port is managed
 - **Zero changes to original sites**: no proxy flag, no port change, no configuration of any kind on the existing services
-- **No bypass path**: interception happens below the application. Pointing a client at the managed port from outside always hits the gate — there is no "connect direct" route left open, unless you explicitly open one per port with a `bypass` source scope (never the default)
+- **No bypass path**: interception happens below the application. Pointing a client at the managed port from outside always hits the gate — there is no "connect direct" route left open. The single exception is a legacy `bypass` value per source class in the config (hand-written, never the default, not exposed in the admin UI — the UI only offers the nested choice below)
 - **Takeover mode per port** (optional): one nested choice per port — `intranet` (local sources only), `lan` (local + LAN) or `internet` (all sources; default) — sources outside the chosen mode are dropped at the network layer (silently)
 - Works for **any number of ports**; HTTP and HTTPS can be mixed in one deployment
 - **WebSocket, uploads, long connections and redirects** all pass through; WS upgrades are authenticated and proxied full-duplex
@@ -131,6 +131,10 @@ Walkthrough:
 
 The original service still binds its original port; nothing about it is modified. Unmanage the port at any time and traffic flows as if PortFleet were never there.
 
+## Performance
+
+Interception happens in the WinDivert driver (kernel); per managed port the gateway adds one local hop for auth and logging, so the per-connection overhead is small and constant. The whole stack (gateway + admin console + redirector) is built for modest hardware and runs comfortably on a 1-core / 2 GB Windows VM — that is the design target and real field experience, not a tuned benchmark. Concurrent connection scaling has deliberately not been tuned yet; if you expect heavy concurrency, measure on your own target hardware first.
+
 ## Requirements
 
 - Windows 10, Windows 11 or Windows Server (x64)
@@ -181,6 +185,8 @@ Double-click `uninstall.exe` in the install directory (UAC elevation is requeste
 
 ### Admin console — `http://127.0.0.1:<admin_port>` (default 28765)
 
+Reach mode (default `local`, set at install): who can open the console at all — `local` (this machine only; the listener binds 127.0.0.1), `lan` (any private-network source; public sources are refused at the door) or `internet` (everyone). Switchable in the console under **Ports → Admin Console Reach**; the change applies immediately (the listener rebinds on save, no service restart). Upgrades keep their existing reach: a config with `admin_mode` honors it, and a legacy explicit `admin_host` of `0.0.0.0` maps to `internet` — open the console from the machine itself and switch mode there if you manage it remotely.
+
 | Method | Path | Payload | Notes |
 |---|---|---|---|
 | GET | `/` | — | The admin console page |
@@ -192,6 +198,7 @@ Double-click `uninstall.exe` in the install directory (UAC elevation is requeste
 | POST | `/api/admin/user-ports` | `{"username", "ports": [...]}` | Set a user's port ACL |
 | POST | `/api/admin/password` | `{"old", "new"}` | Change the admin password (re-auth on other tabs) |
 | POST | `/api/admin/config` | `{"admin_port", …}` | Edit settings; `admin_port` changes are hot-applied with conflict rollback |
+| POST | `/api/admin/admin-mode` | `{"mode": "local"\|"lan"\|"internet"}` | Set who can reach the admin console; saved changes hot-apply (listener rebinds) |
 | POST | `/api/admin/firewall` | `{"mode", "ips"}` | Global visitor firewall: `off` / `blacklist` / `whitelist` + IP/CIDR list (audited as `firewall_set`) |
 | POST | `/api/admin/update-check` | — | Check the GitHub Releases feed for a new version |
 | POST | `/api/admin/update-run` | — | Download + verify (`asset.digest`) + install the update after confirmation |
@@ -221,6 +228,7 @@ Double-click `uninstall.exe` in the install directory (UAC elevation is requeste
 | key | default | meaning |
 |---|---|---|
 | `admin_port` | `28765` | admin console port (hot-reloaded, conflict rolls back) |
+| `admin_mode` | `local` | who can reach the admin console: `local` (this machine only) / `lan` (private network) / `internet` (everyone); saved changes hot-apply (listener rebinds) |
 | `session_hours` | `4` | user session lifetime (sliding renewal) |
 | `admin_session_hours` | `12` | admin console session lifetime |
 | `auth_rotate_minutes` | `30` | auth page port rotation interval (60 s grace for the old port) |
@@ -290,7 +298,7 @@ Components bundled inside the shipped executables at runtime:
 - **Waitress** (ZPL-2.1) — WSGI server for the admin console and the auth page
 - **cryptography** (Apache-2.0) with **cffi** (MIT) and **pycparser** (BSD-3-Clause) — TLS certificate generation
 - **pydivert** (MIT) — Python binding used for packet capture
-- **WinDivert** (LGPL-3.0) — kernel driver doing the interception; used unmodified as a separately licensed, replaceable component (an equivalent interception backend can be substituted)
+- **WinDivert** (LGPL-3.0) — kernel driver (currently 2.2.2, via the pydivert 4.0.1 binding) doing the interception; used unmodified as a separately licensed, replaceable component (an equivalent interception backend can be substituted). Keep the driver current like any other kernel driver — follow upstream releases at https://github.com/basil00/WinDivert
 - **Bun** runtime (MIT) — embedded into `gateway.exe` by `bun build --compile`
 - **JavaScriptCore** (LGPL-2.1) — the JS engine embedded into `gateway.exe` via Bun; the corresponding source code is available at https://github.com/WebKit/WebKit
 - **http-proxy** (MIT) — the gateway's only npm dependency, bundled into `gateway.exe`
