@@ -1,6 +1,6 @@
 {
   "version": "1.1.0.0",
-  "admin_host": "0.0.0.0",
+  "admin_mode": "local",
   "admin_port": 28765,
   "session_hours": 4,
   "admin_session_hours": 12,

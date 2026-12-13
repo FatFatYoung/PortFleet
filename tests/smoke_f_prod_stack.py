@@ -245,7 +245,7 @@ threading.Thread(target=origin.serve_forever, daemon=True).start()
 print('dummy origin on 0.0.0.0:%d' % LISTEN)
 
 # ---------- 3) 加规则（热加载） ----------
-cfg = {'version': '1.0.0.0', 'admin_host': '0.0.0.0', 'admin_port': 28765, 'session_hours': 4,
+cfg = {'version': '1.0.0.0', 'admin_mode': 'local', 'admin_port': 28765, 'session_hours': 4,
        'admin_session_hours': 12, 'cookie_name': 'portfleet_token', 'auth_rotate_minutes': 30,
        'public_egress_ip': '198.51.100.250',
        'gateway_ports': [{'name': 't', 'listen': LISTEN, 'target': '', 'scheme': 'http'}]}
@@ -386,9 +386,14 @@ try:
     except urllib.error.HTTPError as _e:
         _ck = _e.headers.get('Set-Cookie', '').split(';')[0]
     _req2 = urllib.request.Request('http://127.0.0.1:28765/api/admin/state', headers={'Cookie': _ck})
-    names = [u['username'] for u in json.load(urllib.request.urlopen(_req2, timeout=8))['users']]
+    _st = json.load(urllib.request.urlopen(_req2, timeout=8))
+    names = [u['username'] for u in _st['users']]
     print('state users:', names)
     verdicts['users_list_full'] = ('admin' in names and 'admin1' in names)
+    # 2026-12-14 管理台监听模式哨兵：装机后 state 必带 admin_mode，默认 local（DeepSeek 窗口期堵口），
+    # 且本机 127.0.0.1 打点全通=local 模式不锁死本机管理（本文件全部 API 打点即证）。
+    verdicts['admin_mode_default_local'] = (_st.get('admin_mode') == 'local')
+    print('admin_mode:', _st.get('admin_mode'))
 except Exception as e:
     print('users_list_full:', e)
     verdicts['users_list_full'] = False

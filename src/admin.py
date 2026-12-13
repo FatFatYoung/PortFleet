@@ -359,6 +359,45 @@ def local_only(fn):
         return fn(*a, **k)
     return wrapper
 
+# ---------------- 管理台监听模式（2026-12-14 ：DeepSeek 评估抓的默认凭证窗口期） ----------------
+ADMIN_MODES = ('local', 'lan', 'internet')
+
+
+def _admin_mode(cfg=None):
+    """管理台可达范围：local（仅本机，默认）/ lan（内网）/ internet（全网）。
+    显式 admin_mode 优先；历史配置按 admin_host 推导（显式 0.0.0.0 → internet）；
+    都没有 → 默认 local：首次安装即安全，默认凭证窗口期管理台不对外（admin_host 默认随之 127.0.0.1）。"""
+    cfg = cfg if cfg is not None else load_config()
+    m = (cfg.get('admin_mode') or '').strip().lower()
+    if m in ADMIN_MODES:
+        return m
+    return 'internet' if cfg.get('admin_host') == '0.0.0.0' else 'local'
+
+
+def _admin_bind_host(mode):
+    return '127.0.0.1' if mode == 'local' else '0.0.0.0'
+
+
+def _admin_remote_allowed(mode):
+    """local 模式只放行本机回环（bind 127.0.0.1 之外的应用层双保险）；lan 放行内网
+    （回环/私网/链路本地）；internet 全放。私网判定走 accesslog.is_private_ip（RFC1918 等）。"""
+    ip = request.remote_addr or ''
+    loopback = ip in ('', '127.0.0.1', '::1')
+    if mode == 'local':
+        return loopback
+    if mode == 'lan':
+        return loopback or _is_private_ip(ip)
+    return True
+
+
+@app.before_request
+def _admin_reach_gate():
+    """管理台监听模式闸：lan 模式拒绝公网来源——登录页/API/静态资源全部路由一体拦截。"""
+    if not _admin_remote_allowed(_admin_mode()):
+        return jsonify(ok=False, error=T('管理台当前为局域网模式，仅内网可访问',
+                                         'Admin console is in LAN mode: local network sources only.')), 403
+
+
 # ---------------- admin auth ----------------
 def require_admin():
     token = request.cookies.get(load_config().get('cookie_name', 'portfleet_token'))
@@ -620,7 +659,7 @@ def admin_state():
         online.add(r2['username'])
     session_min = session_seconds(cfg) // 60
     return jsonify(ok=True, username=user, version=VERSION,
-                   admin_port=cfg.get('admin_port', 28765), auth_port=auth_port,
+                   admin_port=cfg.get('admin_port', 28765), admin_mode=_admin_mode(cfg), auth_port=auth_port,
                    auth_next_rotate=auth_next, auth_next_rotate_ts=auth_next_ts,
                    auth_rotate_minutes=cfg.get('auth_rotate_minutes', 30),
                    session_minutes=session_min,
@@ -1078,6 +1117,27 @@ def admin_update_skip():
     return jsonify(ok=True)
 
 
+@app.route('/api/admin/admin-mode', methods=['POST'])
+def admin_admin_mode():
+    """管理台监听模式设置（2026-12-14）：保存即热生效（watch 线程 3 秒内重绑监听）。"""
+    user = require_admin()
+    if not user:
+        return jsonify(ok=False, error='unauthorized'), 401
+    data = request.get_json(force=True, silent=True) or {}
+    mode = (data.get('mode') or '').strip().lower()
+    if mode not in ADMIN_MODES:
+        return jsonify(ok=False, error=T('模式必须是 local / lan / internet',
+                                         'Mode must be local, lan or internet.')), 400
+    cfg = load_config()
+    old = _admin_mode(cfg)
+    cfg['admin_mode'] = mode
+    cfg.pop('admin_host', None)  # admin_mode 是唯一真源，清历史字段防歧义
+    save_config(cfg)
+    admin_audit('admin_mode', target=mode, detail='from=%s' % old)
+    _log('admin console reach mode: %s -> %s' % (old, mode))
+    return jsonify(ok=True, mode=mode)
+
+
 @app.route('/api/admin/config', methods=['POST'])
 def admin_config():
     if not require_admin():
@@ -1215,39 +1275,61 @@ def run_admin():
     port = cfg.get('admin_port', 28765)
     write_admin_state(port)
     _log('admin service started v%s, listening on port %d' % (VERSION, port))
-    server = create_server(app, host=cfg.get('admin_host', '0.0.0.0'), port=port, threads=8, ident='PortFleet')
+    _mode0 = _admin_mode(cfg)
+    server = create_server(app, host=_admin_bind_host(_mode0), port=port, threads=8, ident='PortFleet')
     state = {'server': server, 'port': port}
     app.config['PF_STATE'] = state
     threading.Thread(target=server.run, daemon=True).start()
-    print('[admin] admin console up on port', port)
-    # 管理端口热生效：监听 config 变更重绑定
+    print('[admin] admin console up on port %d, reach mode %s' % (port, _mode0))
+    # 管理端口热生效：监听 config 变更重绑定（端口或监听模式，2026-12-14 扩监听模式）
     def watch_admin_port():
         last = port
+        last_mode = _mode0
         while True:
             time.sleep(3)
             try:
-                cur = load_config().get('admin_port', 28765)
-                if cur != last:
+                cur_cfg = load_config()
+                cur = cur_cfg.get('admin_port', 28765)
+                cur_mode = _admin_mode(cur_cfg)
+                if cur != last or cur_mode != last_mode:
                     old = state['server']
+                    same_port = (cur == last)
+                    if same_port:
+                        # 同端口换监听地址：Windows 不允许 0.0.0.0 与 127.0.0.1 同口共存，先关旧再起新
+                        try:
+                            old.close()
+                        except Exception:
+                            pass
+                        time.sleep(0.3)
                     try:
-                        ns = create_server(app, host=cfg.get('admin_host', '0.0.0.0'), port=cur, threads=8, ident='PortFleet')
+                        ns = create_server(app, host=_admin_bind_host(cur_mode), port=cur, threads=8, ident='PortFleet')
                     except Exception:
-                        # 新端口绑定失败：回滚配置
+                        # 新配置绑定失败：回滚配置
                         c2 = load_config()
                         c2['admin_port'] = last
+                        c2['admin_mode'] = last_mode
                         save_config(c2)
-                        print('[admin] port %d bind failed, rolled back to %d' % (cur, last))
+                        if same_port:
+                            try:
+                                ns2 = create_server(app, host=_admin_bind_host(last_mode), port=last, threads=8, ident='PortFleet')
+                                threading.Thread(target=ns2.run, daemon=True).start()
+                                state['server'] = ns2
+                            except Exception:
+                                pass
+                        print('[admin] port %d mode %s bind failed, rolled back to %d/%s' % (cur, cur_mode, last, last_mode))
                         continue
                     threading.Thread(target=ns.run, daemon=True).start()
                     state['server'] = ns
                     write_admin_state(cur)
-                    time.sleep(1)
-                    try:
-                        old.close()
-                    except Exception:
-                        pass
-                    print('[admin] admin port hot-swapped ->', cur)
+                    if not same_port:
+                        time.sleep(1)
+                        try:
+                            old.close()
+                        except Exception:
+                            pass
+                    print('[admin] admin console hot-swapped -> port %d mode %s' % (cur, cur_mode))
                     last = cur
+                    last_mode = cur_mode
             except Exception as e:
                 print('[admin] hot-swap check error:', e)
     threading.Thread(target=watch_admin_port, daemon=True).start()

@@ -261,6 +261,17 @@
       <div class="checkline" id="acl-ports"></div>
       <div class="row"><button id="acl-save" onclick="saveAcl()" data-i18n="save_acl">保存该用户权限</button></div>
     </div>
+
+    <div class="panel" style="margin-top:20px">
+      <h2 data-i18n="sec_admin_mode">管理台监听模式</h2>
+      <div class="row" style="margin-top:0">
+        <label><input type="radio" name="admin-mode" value="local"> <span data-i18n="mode_local">本地模式（仅本机）</span></label>
+        <label><input type="radio" name="admin-mode" value="lan"> <span data-i18n="mode_lan">局域网模式（内网可访问）</span></label>
+        <label><input type="radio" name="admin-mode" value="internet"> <span data-i18n="mode_internet">互联网模式（所有人可访问）</span></label>
+      </div>
+      <div class="row"><button id="admin-mode-save" onclick="saveAdminMode()" data-i18n="save_admin_mode">保存监听模式</button></div>
+      <div class="muted" data-i18n="hint_admin_mode">控制谁能访问这个管理台页面（本地模式=仅本机）。保存后立即生效。</div>
+    </div>
   </div>
 
   <!-- ============ 用户管理 ============ -->
@@ -351,6 +362,9 @@ const I18N = {
     'role_user': 'User', 'role_admin': 'Admin',
     'add': 'Add', 'del': 'Delete', 'reset_pass': 'Reset password',
     'save_acl': 'Save permissions for this user', 'save_apply': 'Apply now', 'save_restart': 'Apply & restart', 'modify': 'Update',
+    'sec_admin_mode': 'Admin Console Reach', 'hint_admin_mode': 'Who can open this admin console (Local = this machine only). Saved changes apply immediately.',
+    'mode_local': 'Local (this machine only)', 'mode_lan': 'LAN (local network)', 'mode_internet': 'Internet (everyone)',
+    'save_admin_mode': 'Save reach mode', 'toast_admin_mode': 'Reach mode saved, applied immediately',
     'hint_ports': 'Takes effect immediately, no restart needed; the original site needs no changes. Leave Target empty = auto http://127.0.0.1:external-port',
     'hint_adminport': 'Applies immediately: the browser will jump to the new address; if the port is taken, it rolls back and notifies you.',
     'hint_auth_rot': 'How often the auth-page port rotates (1-1440 min). Applies immediately.',
@@ -409,6 +423,9 @@ const I18N = {
     'role_user': '普通用户', 'role_admin': '管理员',
     'add': '添加', 'del': '删除', 'reset_pass': '重置密码',
     'save_acl': '保存该用户权限', 'save_apply': '修改并生效', 'save_restart': '修改并重启', 'modify': '修改',
+    'sec_admin_mode': '管理台监听模式', 'hint_admin_mode': '控制谁能访问这个管理台页面（本地模式=仅本机）。保存后立即生效。',
+    'mode_local': '本地模式（仅本机）', 'mode_lan': '局域网模式（内网可访问）', 'mode_internet': '互联网模式（所有人可访问）',
+    'save_admin_mode': '保存监听模式', 'toast_admin_mode': '监听模式已保存，立即生效',
     'hint_ports': '添加后立即生效，无需重启；原网站无需任何改动。目标地址留空 = 自动取 http://127.0.0.1:对外端口',
     'hint_adminport': '修改后立即生效：浏览器将自动跳转新地址；若端口被占用会自动回滚并提示。',
     'hint_auth_rot': '认证页端口多久换一次（1-1440 分钟）。保存后立即生效。',
@@ -925,6 +942,8 @@ async function loadAll() {
   const aclUsers = s.users.filter(u => !u.is_admin);
   sel.innerHTML = aclUsers.map(u => `<option value="${u.username}">${u.username}</option>`).join('') || `<option value="">${t('no_users')}</option>`;
   sel.disabled = !aclUsers.length;
+  const _am = document.querySelector('input[name="admin-mode"][value="' + (s.admin_mode || 'local') + '"]');
+  if (_am) _am.checked = true;
   window._ports = s.ports;
   window._acl = s.acl || {};
   renderAcl();
@@ -975,6 +994,14 @@ async function saveAcl() {
   const listens = [...document.querySelectorAll('#acl-ports input:checked')].map(x => parseInt(x.dataset.listen));
   const r = await api('/api/admin/user-ports', {username: u, ports: listens});
   toast(r.ok ? t('toast_acl_saved') : (r.error || t('toast_save_fail')), !r.ok);
+}
+
+function saveAdminMode() {
+  const m = document.querySelector('input[name="admin-mode"]:checked');
+  if (!m) return;
+  api('/api/admin/admin-mode', {mode: m.value}).then(r => {
+    toast(r.ok ? t('toast_admin_mode') : (r.error || t('toast_save_fail')), !r.ok);
+  });
 }
 
 function policyText(p) {
