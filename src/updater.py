@@ -25,7 +25,7 @@ STATE_PATH = os.path.join(SRC_DIR, 'update_state.json')   # 跳过版本 + 升�
 WORK_DIR = os.path.join(os.environ.get('TEMP') or APP_DIR, 'pf_update')   # 升级工作区（装机目录外）
 VERSION = '1.1.1.0'
 DEFAULT_REPO = 'FatFatYoung/PortFleet'   # 默认检查仓库（修复：config 没配 update_repo 时短路"未配置"，检查更新永远假报"已是最新"）
-MIRROR_BASE = 'https://fatfatyoung.github.io/PortFleet/'   # 官网镜像（2026-12-12 定案：镜像优先、Releases 兜底）
+MIRROR_BASE = 'https://fatfatyoung.github.io/PortFleet/'   # 官网镜像兜底（2026-12-13 重申：GitHub 优先、镜像兜底）
 CHECK_CACHE = {'ts': 0, 'result': None}
 CHECK_INTERVAL = 300   # 本地缓存 5 分钟（管理页 60s 轮询也被缓存压住，不打爆 GitHub）
 CREATE_NO_WINDOW = 0x08000000
@@ -592,8 +592,8 @@ def update_download():
              assetUrl=info.get('asset_url', ''), mirrorUrl=info.get('mirror_url', ''),
              digest=info.get('digest', ''), dlBytes=0, error='', hb=time.time())
     try:
-        # 双源下载：官网镜像优先、Releases 兜底；每源都过"大小>0 + digest 验真"，验不过换源再试，全不过拒装
-        srcs = [x for x in (info.get('mirror_url'), info.get('asset_url')) if x]
+        # 双源下载：GitHub Releases 优先、官网镜像兜底（2026-12-13 重申：先 github，不行再走镜像）；每源都过"大小>0 + digest 验真"，验不过换源再试，全不过拒装
+        srcs = [x for x in (info.get('asset_url'), info.get('mirror_url')) if x]
         err = None
         downloaded = False
         for src in srcs:
