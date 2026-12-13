@@ -739,6 +739,14 @@ function updUpgraded() {
   toast(t('upd_done'));
   setTimeout(function () { location.reload(); }, 2500);
 }
+function updVerCheck() {
+  // 换手续重启期间接口短暂不可达，或换到旧包（update-check GET 被 405 拒、返回 'err'）：
+  // 拿 /api/admin/state 的 version 对比安装前版本（state 路由新旧包都有），变了=换装已成功→自动翻篇
+  if (!UPD.installing || !UPD.preVer) return;
+  fetch('/api/admin/state', {credentials: 'same-origin'}).then(function (x) { return x.json(); }).then(function (b) {
+    if (b && b.version && b.version !== UPD.preVer) { clearInterval(UPD.timer); updUpgraded(); }
+  })['catch'](function () {});
+}
 function updGo() {
   var s = UPD.snap; if (!s) return;
   if (UPD.installing) { toast(t('upd_installing')); return; }
@@ -753,7 +761,7 @@ function updGo() {
   clearInterval(UPD.timer);
   UPD.timer = setInterval(function () {
     updGet().then(function (r) {
-      if (!r || r === 'err') return;
+      if (!r || r === 'err') { updVerCheck(); return; }
       if (r.state === 'downloading' && r.assetSize) {
         var p = Math.min(100, Math.round((r.dlBytes || 0) * 100 / r.assetSize));
         bar.style.width = p + '%';
@@ -839,7 +847,7 @@ function manualCheck() {
 }
 function updPoll() {
   updGet().then(function (r) {
-    if (r === 'err') return;
+    if (r === 'err') { updVerCheck(); return; }
     if (r === null) {
       // 404 = 已经换到没有自更新接口的新版
       if (UPD.installing || updLS('pf_upd_state') === 'installing') updUpgraded();
