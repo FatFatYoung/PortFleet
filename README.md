@@ -309,7 +309,19 @@ The web UI is self-contained: no CDN, no external fonts, no analytics, no third-
 
 ## Changelog
 
-**1.1.0.0 (Latest)**
+**1.1.1.0 (Latest)**
+
+**Fixes**
+
+- Update downloads now prefer GitHub and fall back to mirrors only when GitHub is unreachable.
+- The update applier no longer depends on the Task Scheduler service (silent fallback), with a step-by-step trail in `logs\update-apply.log`.
+- An update that installs over a stale bundle now heals itself instead of failing with "not found".
+- The update dialog closes itself and reloads the page when the update completes — no manual refresh needed.
+- Downloads that stall now time out and report instead of hanging forever.
+- The installer window and taskbar now show the product icon.
+- The splash screen shows the actual version number.
+
+**1.1.0.0**
 
 **New features**
 
