@@ -416,6 +416,25 @@ except Exception as e:
     print('update_api_routes:', e)
     verdicts['update_api_routes'] = False
 
+# ACL 幽灵授权哨兵（2026-12-14 抓"下拉暂无普通用户也能保存成功"）：
+# 授权对象必须是真实存在的普通用户——空名/占位文案/不存在用户一律 400 拒授（fail-closed）。
+try:
+    _acl_rej = 0
+    for _gu in ('', '暂无普通用户', 'ghost-user'):
+        _rq = urllib.request.Request('http://127.0.0.1:28765/api/admin/user-ports',
+                                     data=json.dumps({'username': _gu, 'ports': [3456]}).encode(),
+                                     headers={'Content-Type': 'application/json', 'Cookie': _ck})
+        try:
+            urllib.request.urlopen(_rq, timeout=8)
+        except _ue.HTTPError as _e:
+            if _e.code == 400:
+                _acl_rej += 1
+    print('acl ghost guard: rejected %d/3 (expect 3/3)' % _acl_rej)
+    verdicts['acl_ghost_guard'] = (_acl_rej == 3)
+except Exception as e:
+    print('acl_ghost_guard:', e)
+    verdicts['acl_ghost_guard'] = False
+
 resp2 = spoof_get(SPOOF_PORT2, ('Cookie: %s\r\n' % cookie) if cookie else '', sniff_seconds=6)
 print('RESP2:', resp2[:120])
 verdicts['origin_reached'] = bool(ORIGIN_LOG)

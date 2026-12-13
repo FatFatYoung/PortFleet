@@ -259,7 +259,7 @@
         <select id="acl-user" onchange="renderAcl()" style="width:160px"></select>
       </div>
       <div class="checkline" id="acl-ports"></div>
-      <div class="row"><button onclick="saveAcl()" data-i18n="save_acl">保存该用户权限</button></div>
+      <div class="row"><button id="acl-save" onclick="saveAcl()" data-i18n="save_acl">保存该用户权限</button></div>
     </div>
   </div>
 
@@ -922,7 +922,9 @@ async function loadAll() {
     <td>${u.username === s.username ? '' : `<span class="del" onclick="resetPass('${u.username}')">${t('reset_pass')}</span><span class="del" onclick="delUser('${u.username}')">${t('del')}</span>${u.online ? `<span class="del" onclick="kickUser('${u.username}')">${t('kick')}</span>` : ''}`}</td></tr>`).join('');
 
   const sel = $('acl-user');
-  sel.innerHTML = s.users.filter(u => !u.is_admin).map(u => `<option value="${u.username}">${u.username}</option>`).join('') || `<option>${t('no_users')}</option>`;
+  const aclUsers = s.users.filter(u => !u.is_admin);
+  sel.innerHTML = aclUsers.map(u => `<option value="${u.username}">${u.username}</option>`).join('') || `<option value="">${t('no_users')}</option>`;
+  sel.disabled = !aclUsers.length;
   window._ports = s.ports;
   window._acl = s.acl || {};
   renderAcl();
@@ -939,6 +941,12 @@ async function loadAll() {
 function renderAcl() {
   const u = $('acl-user').value;
   const allowed = window._acl[u] || [];
+  if (!u) {
+    $('acl-ports').innerHTML = `<span class="muted">${t('no_users')}</span>`;
+    $('acl-save').disabled = true;
+    return;
+  }
+  $('acl-save').disabled = false;
   $('acl-ports').innerHTML = (window._ports || []).map(p =>
     `<label><input type="checkbox" data-listen="${p.listen}" ${allowed.includes(p.listen) ? 'checked' : ''}> ${p.name || p.listen}（${p.listen}）</label>`
   ).join('') || `<span class="muted">${t('no_acl')}</span>`;
@@ -963,6 +971,7 @@ setInterval(tickCountdown, 1000);
 
 async function saveAcl() {
   const u = $('acl-user').value;
+  if (!u) return;
   const listens = [...document.querySelectorAll('#acl-ports input:checked')].map(x => parseInt(x.dataset.listen));
   const r = await api('/api/admin/user-ports', {username: u, ports: listens});
   toast(r.ok ? t('toast_acl_saved') : (r.error || t('toast_save_fail')), !r.ok);

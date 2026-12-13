@@ -234,6 +234,10 @@ def init_db():
         PRIMARY KEY (username, port)
     );
     ''')
+    # 孤儿授权清理（幂等）：历史幽灵授权（如"暂无普通用户"占位文案被当用户保存）挂的行，
+    # 只允许真实普通用户持有授权，启动即清（2026-12-14 抓的"这也能保存成功"）。
+    conn.execute('DELETE FROM user_ports WHERE username NOT IN '
+                 '(SELECT username FROM users WHERE is_admin=0)')
     _cols = {r[1] for r in conn.execute('PRAGMA table_info(sessions)')}
     if 'client_ip' not in _cols:
         conn.execute('ALTER TABLE sessions ADD COLUMN client_ip TEXT')
@@ -949,11 +953,23 @@ def admin_user_ports():
     username = (data.get('username') or '').strip()
     ports = data.get('ports') or []
     db = get_db()
-    db.execute('DELETE FROM user_ports WHERE username=?', (username,))
+    # 授权对象必须是真实存在的普通用户（fail-closed，2026-12-14 ：下拉"暂无普通用户"也能保存成功）：
+    # 空名/占位文案/不存在的用户/管理员账号一律拒授，user_ports 只允许挂真实访问账号。
+    row = db.execute('SELECT is_admin FROM users WHERE username=?', (username,)).fetchone()
+    if not username or not row or row['is_admin']:
+        admin_audit('acl_set', ok=False, target=username, reason='no_such_user')
+        return jsonify(ok=False, error=T('用户不存在，请先添加普通用户', 'No such user. Add a regular user first.')), 400
+    clean = []
     for p in ports:
-        db.execute('INSERT OR IGNORE INTO user_ports (username,port) VALUES (?,?)', (username, int(p)))
+        try:
+            clean.append(int(p))
+        except (TypeError, ValueError):
+            pass
+    db.execute('DELETE FROM user_ports WHERE username=?', (username,))
+    for p in clean:
+        db.execute('INSERT OR IGNORE INTO user_ports (username,port) VALUES (?,?)', (username, p))
     db.commit()
-    admin_audit('acl_set', target=username, detail=json.dumps([int(p) for p in ports]))
+    admin_audit('acl_set', target=username, detail=json.dumps(clean))
     return jsonify(ok=True)
 
 @app.route('/api/admin/password', methods=['POST'])
