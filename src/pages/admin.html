@@ -758,6 +758,18 @@ function updGo() {
         var p = Math.min(100, Math.round((r.dlBytes || 0) * 100 / r.assetSize));
         bar.style.width = p + '%';
         info.textContent = t('upd_downloading', {p: p});
+      } else if (r.state === 'installing' || r.state === 'ready') {
+        info.textContent = t('upd_installing');
+      } else if (r.state === 'idle') {
+        // 换手续成功（后端已翻 idle）：立刻宣告完成+自动刷新，不傻等 60s 主轮询（2026-12-13 客户机反馈"卡住要手刷"）
+        clearInterval(UPD.timer);
+        updUpgraded();
+      } else if (r.state === 'failed') {
+        clearInterval(UPD.timer);
+        UPD.installing = false;
+        updLS('pf_upd_state', null);
+        info.textContent = t('upd_failed', {e: r.lastError || ''});
+        UPD.dlg.querySelector('#upd-go').disabled = false;
       }
     });
   }, 2000);
@@ -837,7 +849,8 @@ function updPoll() {
     if (UPD.installing) {
       if (r.current && UPD.preVer && r.current !== UPD.preVer) { updUpgraded(); return; }
       if (r.state === 'downloading' || r.state === 'ready' || r.state === 'installing') return;
-      // 后端已不在升级态（failed 自愈 / available / idle，或 localStorage 残留假锁）：解卡回正常渲染
+      // 后端已不在升级态：成功（idle）走升级完成（toast+自动刷新）；失败/假锁解卡回正常渲染
+      if (r.state === 'idle') { updUpgraded(); return; }
       UPD.installing = false;
       updLS('pf_upd_state', null);
       clearInterval(UPD.timer);
