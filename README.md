@@ -6,9 +6,9 @@
 
 > Downloads and release notes: [github.com/FatFatYoung/PortFleet/releases](https://github.com/FatFatYoung/PortFleet/releases). The auto-update feature reads this Releases feed; downloads try the website mirror first and fall back to this page.
 
-PortFleet sits in front of any number of local web services — any ports, HTTP and HTTPS mixed — and requires a successful login before a single request reaches them. The original sites need **zero changes and zero configuration**: they keep listening on their original ports, unmodified. PortFleet takes the traffic away at the network layer (a WinDivert driver), not by asking you to move your service behind a proxy port. There is no bypass path to close, because the program owns interception itself.
+PortFleet sits in front of any number of local web services — any ports, HTTP and HTTPS mixed — and requires a successful login before a single request reaches them. The original sites need **zero changes and zero configuration**: they keep listening on their original ports, unmodified. PortFleet takes the traffic away at the network layer (a WinDivert driver), not by asking you to move your service behind a proxy port. There is no bypass path to close, because the program owns interception itself. Your users keep typing the same address as always — no proxy address, no client software, nothing to install on their side.
 
-One account database, one admin console, one login gate for everything you manage.
+One account database, one admin console, one login gate for everything you manage. PortFleet is built for a specific combination: a Windows host, services that must not change, and users who must not change how they get there.
 
 ## Features
 
