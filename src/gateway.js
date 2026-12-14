@@ -288,6 +288,8 @@ function adminPost(pathname, body) {
 // 语义保全：① 心跳每 10s 强制新鲜校验（会话被踢/过期 ≤10s 必被发现并跳认证页）；
 // ② 关页 beacon 返回 disconnected=true 立即清该用户全部缓存（关页即断不打折）；
 // ③ admin 校验失败（含 admin 挂）立即清条目 fail-closed。踢下线/强制下线最坏 10s 窗口。
+// 边界（2026-12-14 标注）：缓存是网关进程本地的——单机单实例设计下成立；
+// 若未来多实例/HA，实例间缓存不一致会使会话撤销跨实例延迟，届时需共享撤销通道再回来改这里。
 const AUTH_CACHE_TTL_MS = 10000;
 const authCache = new Map();   // token|port -> { res, exp, user }
 

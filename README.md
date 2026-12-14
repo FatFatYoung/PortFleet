@@ -135,6 +135,8 @@ The original service still binds its original port; nothing about it is modified
 
 Interception happens in the WinDivert driver (kernel); per managed port the gateway adds one local hop for auth and logging, so the per-connection overhead is small and constant. The whole stack (gateway + admin console + redirector) is built for modest hardware and runs comfortably on a 1-core / 2 GB Windows VM — that is the design target and real field experience, not a tuned benchmark. Concurrent connection scaling has deliberately not been tuned yet; if you expect heavy concurrency, measure on your own target hardware first.
 
+Auth results are cached inside the gateway process (seconds-level TTL, with a fresh session check forced on every heartbeat). That is sound for the single-instance design PortFleet targets today. A future multi-instance or HA deployment would need a shared revocation channel — session revocation currently propagates per instance — so revisit this before scaling out.
+
 ## Requirements
 
 - Windows 10, Windows 11 or Windows Server (x64)
