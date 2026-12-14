@@ -5,14 +5,34 @@
 import os, sys, json, time, threading, subprocess, shutil, http.server
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
-DIST_EXE = r'C:\Users\you\WORKSPACE\workspaces\default\project\github\PortFleet\dist\PortFleet.exe'
+# 移植性（2026-12-14）：exe/报告按脚本位置自动定位（扁平包=同目录，仓库=..\dist\），PF_BENCH_EXE/PF_BENCH_REPORT 可覆盖
+HERE = os.path.dirname(os.path.abspath(__file__))
+def _find_exe():
+    for p in (os.path.join(HERE, 'PortFleet.exe'),
+              os.path.join(HERE, 'dist', 'PortFleet.exe'),
+              os.path.join(HERE, '..', 'dist', 'PortFleet.exe')):
+        if os.path.exists(p):
+            return os.path.abspath(p)
+    return os.path.abspath(os.path.join(HERE, 'PortFleet.exe'))
+DIST_EXE = os.environ.get('PF_BENCH_EXE') or _find_exe()
 DST = r'C:\PortFleet'
 SRC = os.path.join(DST, 'src')
 CONFIG_PATH = os.path.join(SRC, 'config.json')
 LISTEN = 3456
 BASE_PORT = 3457
 AUTHOFF = 3458   # 组件隔离档：auth:off 接管口（跳过认证链）
-LAN = '192.0.2.10'
+# 移植性（2026-12-14）：LAN IP 自动探测（UDP connect 不发包，取本机出口 IP），PF_BENCH_LAN 可覆盖
+def _lan_ip():
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(('8.8.8.8', 80))
+        return s.getsockname()[0]
+    except Exception:
+        return '127.0.0.1'
+    finally:
+        s.close()
+LAN = os.environ.get('PF_BENCH_LAN') or _lan_ip()
 BODY = b'x' * 1024
 REQS = 1000
 CONCS = (1, 4, 8, 16)
@@ -122,6 +142,37 @@ def cleanup():
     subprocess.run(['powershell', '-NoProfile', '-Command',
                     "Remove-Item -Recurse -Force C:\\PortFleet -ErrorAction SilentlyContinue"], timeout=60)
     rep('[cleanup] C:\\PortFleet removed: %s' % (not os.path.exists(DST)))
+
+# ---------- 0) 预检（--preflight，只查不跑；换机器先跑这个） ----------
+if '--preflight' in sys.argv:
+    import ctypes, platform
+    ok = True
+    def chk(cond, msg):
+        global ok
+        print(('[OK] ' if cond else '[X] ') + msg, flush=True)
+        ok = ok and bool(cond)
+    chk(sys.version_info >= (3, 7), 'python %s' % platform.python_version())
+    chk(os.path.exists(DIST_EXE), 'installer exe: %s' % DIST_EXE)
+    try:
+        import pyautogui  # noqa
+        chk(True, 'pyautogui importable')
+    except Exception as e:
+        chk(False, 'pyautogui missing (%s) -> run: python -m pip install pyautogui' % e)
+    try:
+        chk(bool(ctypes.windll.shell32.IsUserAnAdmin()), 'running as administrator')
+    except Exception:
+        chk(False, 'admin check failed')
+    chk(LAN and LAN != '127.0.0.1', 'LAN IP: %s' % LAN)
+    probe = os.path.join(HERE, '_preflight_write_probe.tmp')
+    try:
+        with open(probe, 'w') as _pf:
+            _pf.write('ok')
+        os.remove(probe)
+        chk(True, 'report dir writable: %s' % HERE)
+    except Exception as e:
+        chk(False, 'report dir not writable: %s' % e)
+    print('PREFLIGHT %s' % ('PASS' if ok else 'FAIL'), flush=True)
+    sys.exit(0 if ok else 1)
 
 # ---------- 1) 安装 ----------
 rep('=== 1. install ===')
@@ -351,14 +402,30 @@ rep('auth merged(1 Flask call): avg=%.3fms p50=%.3f p95=%.3f p99=%.3f max=%.3f  
        merged_ts[-1], code_m))
 
 # ---------- 5) 汇总落盘 ----------
+def machine_desc():
+    ps = ("$c=Get-CimInstance Win32_Processor|Select-Object -First 1; "
+          "$m=Get-CimInstance Win32_ComputerSystem; "
+          "Write-Output ($c.Name.Trim() + ' ' + $c.NumberOfCores + 'C/' + $c.NumberOfLogicalProcessors + 'T'); "
+          "Write-Output ([int]($m.TotalPhysicalMemory/1MB))")
+    try:
+        r = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, timeout=30)
+        lines = [x.strip() for x in r.stdout.decode('utf-8', 'replace').splitlines() if x.strip()]
+        if len(lines) >= 2:
+            return '%s / %s MB RAM' % (lines[0], lines[1])
+    except Exception:
+        pass
+    return 'unknown'
+MACHINE_DESC = machine_desc()
 rep('=== SUMMARY ===')
 exe_bytes = os.path.getsize(DIST_EXE)
 rep('installer: %.2f MB (%d B); installed: %.2f MB' % (exe_bytes / 1048576, exe_bytes, dsize / 1048576))
 rep('idle ws=%.2fMB cpu=%.2f%%' % (ws1 / 1048576, idle_cpu_pct))
 
-with open(r'C:\Users\you\WORKSPACE\workspaces\default\project\github\PortFleet\bench_report_20261214_perf.md', 'w', encoding='utf-8', newline='\n') as f:
-    f.write('# PortFleet 基准测试 2026-12-14（认证热路径修债后重测）\n\n')
-    f.write('机器：Xeon Platinum 1 核 2 线程 / 2GB RAM。同机自压自（客户端与服务端同机）。1KB payload，keep-alive 连接复用，连接层错误重试一次（浏览器式），每档 %d 请求。\n\n' % REQS)
+REPORT_NAME = 'bench_report_%s_%s.md' % (time.strftime('%Y%m%d_%H%M'), os.environ.get('COMPUTERNAME', 'host'))
+REPORT_PATH = os.environ.get('PF_BENCH_REPORT') or os.path.join(HERE, REPORT_NAME)
+with open(REPORT_PATH, 'w', encoding='utf-8', newline='\n') as f:
+    f.write('# PortFleet 基准测试 %s（%s）\n\n' % (time.strftime('%Y-%m-%d %H:%M'), os.environ.get('COMPUTERNAME', 'host')))
+    f.write('机器：%s。同机自压自（客户端与服务端同机）。1KB payload，keep-alive 连接复用，连接层错误重试一次（浏览器式），每档 %d 请求。\n\n' % (MACHINE_DESC, REQS))
     f.write('## 资源\n\n- 安装包体积：**%.2f MB**（%d B，实测 dist\\PortFleet.exe）\n- 装机后目录：**%.2f MB**\n- 空闲常驻内存（全部进程 WorkingSet 合计）：**%.2f MB**；空闲 CPU：**%.2f%%**（单核口径）\n\n'
             % (exe_bytes / 1048576, exe_bytes, dsize / 1048576, ws1 / 1048576, idle_cpu_pct))
     f.write('进程明细（空闲）：\n')
@@ -387,7 +454,7 @@ with open(r'C:\Users\you\WORKSPACE\workspaces\default\project\github\PortFleet\b
     f.write('- 新 merged（gw-auth-check，1 次 Flask 调用）：avg=%.3fms p50=%.3f p95=%.3f p99=%.3f max=%.3f code=%s\n'
             % (sum(merged_ts) / nm, merged_ts[nm // 2], merged_ts[int(nm * 0.95)], merged_ts[int(nm * 0.99)],
                merged_ts[-1], code_m))
-rep('report written: bench_report_20261214_perf.md')
+rep('report written: %s' % REPORT_PATH)
 
 # ---------- 6) 收尾 ----------
 cleanup()
