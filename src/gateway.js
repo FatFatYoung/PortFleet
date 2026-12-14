@@ -221,14 +221,34 @@ function readJson(p, dft) {
     try { return JSON.parse(fs.readFileSync(p, 'utf-8')); } catch (e) { return dft; }
 }
 
+// 状态文件读缓存（2026-12-14 修债④）：adminBase/authPort 原来每次调用都 readFileSync+JSON.parse，
+// authPort 每个未认证请求（302）都读一次盘；改 mtime 对比（statSync 一个系统调用，端口变更 mtime 自变即失效）
+let _adminBaseCache = { mtimeMs: 0, base: '' };
 function adminBase() {
-    const st = readJson(ADMIN_STATE_PATH, {});
-    return 'http://127.0.0.1:' + (st.admin_port || 28765);
+    try {
+        const st = fs.statSync(ADMIN_STATE_PATH);
+        if (st.mtimeMs !== _adminBaseCache.mtimeMs) {
+            const s = readJson(ADMIN_STATE_PATH, {});
+            _adminBaseCache = { mtimeMs: st.mtimeMs, base: 'http://127.0.0.1:' + (s.admin_port || 28765) };
+        }
+        return _adminBaseCache.base;
+    } catch (e) {
+        return 'http://127.0.0.1:28765';
+    }
 }
 
+let _authPortCache = { mtimeMs: 0, port: 0 };
 function authPort() {
-    const st = readJson(AUTH_STATE_PATH, {});
-    return st.port || 0;
+    try {
+        const st = fs.statSync(AUTH_STATE_PATH);
+        if (st.mtimeMs !== _authPortCache.mtimeMs) {
+            const s = readJson(AUTH_STATE_PATH, {});
+            _authPortCache = { mtimeMs: st.mtimeMs, port: s.port || 0 };
+        }
+        return _authPortCache.port;
+    } catch (e) {
+        return 0;
+    }
 }
 
 function cookieToken(req) {
@@ -241,13 +261,16 @@ function cookieToken(req) {
     return '';
 }
 
-// 调 admin 本地 API
+// 调 admin 本地 API（2026-12-14 修债④）：keep-alive 连接复用——原来每请求 2 个全新 TCP
+// 连接（握手+慢启动），认证热路径大头之一；admin 侧 waitress 8 线程，复用连接完全兼容
+const adminAgent = new http.Agent({ keepAlive: true, maxSockets: 8, maxFreeSockets: 8 });
 function adminPost(pathname, body) {
     return new Promise((resolve) => {
         const data = JSON.stringify(body);
         const u = new URL(adminBase() + pathname);
         const req = http.request({
             hostname: u.hostname, port: u.port, path: u.pathname, method: 'POST',
+            agent: adminAgent,
             headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) }
         }, (res) => {
             let buf = '';
@@ -260,17 +283,45 @@ function adminPost(pathname, body) {
     });
 }
 
-async function checkAuth(req, port) {
+// 认证结果短 TTL 缓存（2026-12-14 修债①）：页面一次加载几十个请求全带同一 cookie，
+// 原来每个请求都打 admin 两次校验；缓存后同 token+端口 10s 内零 Flask 往返。
+// 语义保全：① 心跳每 10s 强制新鲜校验（会话被踢/过期 ≤10s 必被发现并跳认证页）；
+// ② 关页 beacon 返回 disconnected=true 立即清该用户全部缓存（关页即断不打折）；
+// ③ admin 校验失败（含 admin 挂）立即清条目 fail-closed。踢下线/强制下线最坏 10s 窗口。
+const AUTH_CACHE_TTL_MS = 10000;
+const authCache = new Map();   // token|port -> { res, exp, user }
+
+function authCacheDropUser(username) {
+    for (const [k, v] of authCache) {
+        if (v.user === username) authCache.delete(k);
+    }
+}
+
+async function checkAuth(req, port, opts) {
     // 每端口认证开关：auth:off = 免登录直通（流量仍走网关，保 HTTPS/代理/日志）；三个调用点统一生效
     const pe = (config && config.gateway_ports || []).find((x) => String(x.listen) === String(port));
     if (pe && pe.auth === 'off') return { username: '' };
     const token = cookieToken(req);
     if (!token) return null;
-    const a = await adminPost('/api/gw-auth', { token });
-    if (!a || !a.valid) return null;
-    const p = await adminPost('/api/gw-check-port', { token, port });
-    if (!p || !p.authorized) return { username: a.username, denied: true };
-    return { username: a.username };
+    const key = token + '|' + port;
+    const now = Date.now();
+    if (!(opts && opts.fresh)) {
+        const hit = authCache.get(key);
+        if (hit && hit.exp > now) return hit.res;
+    }
+    // 合并校验（2026-12-14 修债②）：token + 端口授权一次往返出双结果
+    // （原 gw-auth + gw-check-port 两次串行 HTTP + 重复 get_session）
+    const a = await adminPost('/api/gw-auth-check', { token, port });
+    if (!a || !a.valid) {
+        authCache.delete(key);
+        return null;
+    }
+    const res = a.authorized ? { username: a.username } : { username: a.username, denied: true };
+    if (authCache.size > 2000) {
+        for (const [k, v] of authCache) if (v.exp <= now) authCache.delete(k);
+    }
+    authCache.set(key, { res, exp: now + AUTH_CACHE_TTL_MS, user: a.username });
+    return res;
 }
 
 function redirectToAuth(res, reqHost, port, nextUrl) {
@@ -468,7 +519,9 @@ function startListener(entry) {
             req.on('end', async () => {
                 let d = {};
                 try { d = JSON.parse(body); } catch (e) {}
-                const a = await checkAuth(req, listen);
+                // 心跳强制新鲜校验（2026-12-14 修债①语义保全）：会话被踢/过期/服务重启，
+                // 必须 ≤10s 由这里发现并 401 跳认证页——不能吃 10s 缓存假装还活着
+                const a = await checkAuth(req, listen, { fresh: true });
                 if (!a) {
                     // 会话过期/无效：401 让页面脚本立刻跳认证页（否则浏览器缓存着旧页，要 Ctrl+F5 才发现过期）
                     const ap = authPort();
@@ -480,7 +533,11 @@ function startListener(entry) {
                 if (a && !a.denied && a.username && d.page_id) {
                     const r = await adminPost(d.close ? '/api/gw-page-close' : '/api/gw-heartbeat',
                         { username: a.username, page_id: String(d.page_id).slice(0, 64) });
-                    if (d.close && r && r.disconnected) console.log('[gw] user', a.username, 'all tabs closed, session terminated');
+                    if (d.close && r && r.disconnected) {
+                        // 关页即断不打折（修债①语义保全）：全部标签页关了就清该用户认证缓存
+                        authCacheDropUser(a.username);
+                        console.log('[gw] user', a.username, 'all tabs closed, session terminated');
+                    }
                 }
                 res.writeHead(204, { 'Cache-Control': 'no-store' });
                 res.end();

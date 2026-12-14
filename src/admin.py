@@ -169,11 +169,18 @@ app = Flask(__name__, template_folder=PAGES_DIR)
 
 # ---------------- config ----------------
 _config_lock = threading.RLock()
+# config.json 读缓存（2026-12-14 性能修债③：load_config 原来每调用读盘一次，
+# 认证热路径每次校验都撞；mtime 不变直接回缓存，save_config 换文件 mtime 自变即失效）
+_config_cache = {'mtime': None, 'cfg': None}
 
 def load_config():
     with _config_lock:
-        with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
-            return json.load(f)
+        st = os.stat(CONFIG_PATH)
+        if _config_cache['cfg'] is None or _config_cache['mtime'] != st.st_mtime:
+            with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
+                _config_cache['cfg'] = json.load(f)
+            _config_cache['mtime'] = st.st_mtime
+        return _config_cache['cfg']
 
 def save_config(cfg):
     with _config_lock:
@@ -428,12 +435,41 @@ def gw_auth():
     secs = session_seconds(cfg)
     if row and row['expires_at'] - now < secs // 2:
         db.execute('UPDATE sessions SET expires_at=? WHERE token=?', (now + secs, data.get('token')))
-    # 在线痕迹：每次认证请求即刷新（页面请求/心跳都经过这里）
-    db.execute('INSERT INTO hb_touch (username,ts) VALUES (?,?) ON CONFLICT(username) DO UPDATE SET ts=excluded.ts',
-               (user, now))
+    # 在线痕迹：节流落库（2026-12-14 修债③，原来是每校验一写一 commit）
+    hb_touch_throttled(db, user, now)
     db.commit()
-    sweep_presence(db)
+    sweep_presence_throttled(db)
     return jsonify(valid=True, username=user)
+
+
+@app.route('/api/gw-auth-check', methods=['POST'])
+@local_only
+def gw_auth_check():
+    """合并校验（2026-12-14 修债②）：token + 端口授权一次往返出双结果。
+    原 checkAuth 要 gw-auth + gw-check-port 两次串行 HTTP+两次 get_session；
+    网关每请求 2 个新 TCP 连接 + 重复验证 + 每次读盘，这里是认证链 9.3ms 的主要来源。"""
+    data = request.get_json(force=True, silent=True) or {}
+    token = data.get('token')
+    port = int(data.get('port') or 0)
+    db = get_db()
+    user = get_session(db, token, 'gateway')
+    if not user:
+        return jsonify(valid=False, authorized=False)
+    # 滑动续期：剩余不足一半有效期才写库（节流）
+    row = db.execute('SELECT expires_at FROM sessions WHERE token=?', (token,)).fetchone()
+    now = int(time.time())
+    cfg = load_config()
+    secs = session_seconds(cfg)
+    if row and row['expires_at'] - now < secs // 2:
+        db.execute('UPDATE sessions SET expires_at=? WHERE token=?', (now + secs, token))
+    hb_touch_throttled(db, user, now)
+    db.commit()
+    sweep_presence_throttled(db)
+    urow = db.execute('SELECT is_admin FROM users WHERE username=?', (user,)).fetchone()
+    if urow and urow['is_admin']:
+        return jsonify(valid=True, authorized=True, username=user)
+    ok = db.execute('SELECT 1 FROM user_ports WHERE username=? AND port=?', (user, port)).fetchone()
+    return jsonify(valid=True, authorized=bool(ok), username=user)
 
 @app.route('/api/gw-login', methods=['POST'])
 @local_only
@@ -483,6 +519,33 @@ def sweep_presence(db):
             db.execute('DELETE FROM sessions WHERE username=? AND scope=?', (u, 'gateway'))
             db.execute('DELETE FROM hb_touch WHERE username=?', (u,))
     db.commit()
+
+
+# 认证热路径写节流（2026-12-14 性能修债③）：hb_touch 原来每次校验都 INSERT+commit（fsync），
+# sweep_presence 每次校验都全表扫描——9.3ms 认证链里的大头之一。节流规则：
+#   hb_touch 每用户 >=15s 才落一次（90s 判离阈值的 1/6，不误伤）；
+#   sweep 全局 >=30s 才跑一次（判离最多晚 30s，低并发场景无感）。
+# 语义不变：心跳 gw-heartbeat 每页每 10s 真实打点保"页面开=在线"，关页 beacon 仍立即切断。
+_hb_write_last = {}
+_hb_write_lock = threading.Lock()
+_sweep_last = [0.0]
+HB_TOUCH_MIN_GAP = 15
+SWEEP_MIN_GAP = 30
+
+def hb_touch_throttled(db, username, now):
+    with _hb_write_lock:
+        if now - _hb_write_last.get(username, 0) < HB_TOUCH_MIN_GAP:
+            return False
+        _hb_write_last[username] = now
+    db.execute('INSERT INTO hb_touch (username,ts) VALUES (?,?) '
+               'ON CONFLICT(username) DO UPDATE SET ts=excluded.ts', (username, now))
+    return True
+
+def sweep_presence_throttled(db):
+    if time.time() - _sweep_last[0] < SWEEP_MIN_GAP:
+        return
+    _sweep_last[0] = time.time()
+    sweep_presence(db)
 
 
 @app.route('/api/gw-heartbeat', methods=['POST'])

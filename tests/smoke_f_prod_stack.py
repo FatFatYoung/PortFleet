@@ -370,6 +370,29 @@ seed_user('admin1', 'admin1-pass', LISTEN, is_adm=1)
 cookie = do_login('tester', 'tester-pass')
 print('login cookie:', (cookie[:40] + '...') if cookie else 'NONE')
 verdicts['login_ok'] = bool(cookie)
+
+# 2026-12-14 认证热路径修债哨兵（②合并校验端点 /api/gw-auth-check）：token+端口一次往返
+# 出双结果；fail-closed 语义必须与旧双端点逐项一致（授权口过 / 未授权口拒 / 假 token 拒）。
+# 谁把合并端点改坏或语义漂移（比如未授权口放行），这里就红。
+try:
+    _tok = cookie.split('=', 1)[1] if '=' in cookie else ''
+
+    def _auth_check(payload):
+        _rq = urllib.request.Request('http://127.0.0.1:28765/api/gw-auth-check',
+                                     data=json.dumps(payload).encode(),
+                                     headers={'Content-Type': 'application/json'})
+        return json.load(urllib.request.urlopen(_rq, timeout=8))
+
+    _ac_ok = _auth_check({'token': _tok, 'port': LISTEN})          # 授权口：过
+    _ac_no = _auth_check({'token': _tok, 'port': LISTEN + 7})      # 未授权口：fail-closed 拒
+    _ac_bad = _auth_check({'token': 'bogus-token', 'port': LISTEN})  # 假 token：拒
+    print('gw-auth-check ok/no/bad:', _ac_ok, _ac_no, _ac_bad)
+    verdicts['gw_auth_check_merged'] = (_ac_ok.get('valid') and _ac_ok.get('authorized')
+                                        and _ac_no.get('valid') and not _ac_no.get('authorized')
+                                        and not _ac_bad.get('valid'))
+except Exception as e:
+    print('gw_auth_check_merged:', e)
+    verdicts['gw_auth_check_merged'] = False
 # 2026-12-08 语义断言：默认 admin 被拒；其他管理员可作访问账号；Users 列表含管理员
 admin_rejected = not do_login('admin', 'admin')
 admin1_cookie = do_login('admin1', 'admin1-pass')
