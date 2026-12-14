@@ -15,7 +15,7 @@ AUTHOFF = 3458   # 组件隔离档：auth:off 接管口（跳过认证链）
 LAN = '192.0.2.10'
 BODY = b'x' * 1024
 REQS = 1000
-CONCS = (1, 4, 16)
+CONCS = (1, 4, 8, 16)
 
 REPORT = []
 def rep(s):
