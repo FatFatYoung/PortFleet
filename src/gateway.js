@@ -49,22 +49,58 @@ const proxy = httpProxy.createProxyServer({ ws: true, xfwd: false, selfHandleRes
 const GW_SRC_LO = 47000, GW_SRC_HI = 47999;
 // auto 回源回退标记：ECONNREFUSED 后该端口自动改回 127.0.0.1（原站只监听 127.0.0.1 的场景）
 const autoFallback = {};
-const gwSrcFree = [];
-for (let p = GW_SRC_LO; p <= GW_SRC_HI; p++) gwSrcFree.push(p);
+// ===== 源口记账（2026-12-14 基准压测暴露的 502 根因）=====
+// 旧病灶三连：① auto 目标每请求 probeOnce 烛一口（destroy=主动关 -> TIME_WAIT ~150s）；
+// ② allocGwSrcPort 纯随机不记账，撞上在用口/冷却口 bind 报 EADDRINUSE；③ 回源收摊我方
+// 抢在对端 FIN 之前先关（主动关）-> 源口进 TIME_WAIT，高速下 1000 口段耗尽即 502。
+// 修法：busy/cool 记账 + bind 失败换口重试（agent 异步 createConnection）+ 探测缓存 30s
+// + 被动关延迟收摊（等对端 FIN 再关，源口立即可复用——TIME_WAIT 只锁主动关一方）。
+const gwSrcBusy = new Set();
+const gwSrcCoolUntil = new Map();   // port -> 冷却到期 ms（TIME_WAIT/被占避让）
+const GW_SRC_COOL_MS = 180000;      // TIME_WAIT 实测 ~150s 过期，避让 180s
+function markCool(p, ms) {
+    if (p >= GW_SRC_LO && p <= GW_SRC_HI) gwSrcCoolUntil.set(p, Date.now() + (ms || GW_SRC_COOL_MS));
+}
 function allocGwSrcPort() {
     // 随机取段内端口：Windows excludedportrange 会动态保留个别端口（bind 报 EACCES），
     // 顺序分配必撞保留口，随机+重试可完全避开
-    return GW_SRC_LO + Math.floor(Math.random() * (GW_SRC_HI - GW_SRC_LO + 1));
+    const now = Date.now();
+    for (let i = 0; i < 32; i++) {
+        const p = GW_SRC_LO + Math.floor(Math.random() * (GW_SRC_HI - GW_SRC_LO + 1));
+        if (gwSrcBusy.has(p)) continue;
+        if ((gwSrcCoolUntil.get(p) || 0) > now && i < 24) continue;   // 冷却口前24 轮避让，之后兜底
+        gwSrcBusy.add(p);
+        return p;
+    }
+    for (let p = GW_SRC_LO; p <= GW_SRC_HI; p++) {
+        if (!gwSrcBusy.has(p)) { gwSrcBusy.add(p); return p; }
+    }
+    return -1;   // 全段忙（极端），交调用方报错
 }
 function releaseGwSrcPort(p) {
-    if (p >= GW_SRC_LO && p <= GW_SRC_HI && gwSrcFree.indexOf(p) < 0) gwSrcFree.push(p);
+    gwSrcBusy.delete(p);
 }
 // 回源前置探测：auto 目标先探 TCP 通不通，不通（原站只监听 127.0.0.1 的场景）直接换 127.0.0.1，
-// 避开 http-proxy 报错后响应已被终结、重试晚一步的竞态
+// 避开 http-proxy 报错后响应已被终结、重试晚一步的竞态。
+// 2026-12-14：探测结果缓存 30s——旧版每请求探一次、每次烧一个源口（destroy=主动关进
+// TIME_WAIT），是压测 502 端口耗尽的主烧口源；通了就免探，失败不缓存（回退语义不变）。
+const probeOkAt = {};   // 'host:port' -> 最近一次探测成功时间
 function probeOnce(host, port, cb) {
-    const s = net.connect({ host: host, port: port, localPort: allocGwSrcPort() });
+    const key = host + ':' + port;
+    const now = Date.now();
+    if ((probeOkAt[key] || 0) > now - 30000) { cb(true); return; }
+    const lp = allocGwSrcPort();
+    if (lp < 0) { cb(true); return; }   // 段全忙=极端状态：不探测不改回退态，交给真实请求自己定夺
+    const s = bindGwSrc(net.connect({ host: host, port: port, localPort: lp }), lp);
     let done = false;
-    const finish = (ok) => { if (!done) { done = true; try { s.destroy(); } catch (e) {} cb(ok); } };
+    const finish = (ok) => {
+        if (!done) {
+            done = true;
+            if (ok) probeOkAt[key] = now;
+            try { s.destroy(); } catch (e) {}
+            cb(ok);
+        }
+    };
     s.setTimeout(1500);
     s.once('connect', () => finish(true));
     s.once('timeout', () => finish(false));
@@ -76,25 +112,93 @@ function probeOnce(host, port, cb) {
 // 回源证书校验关掉 = 反代行业惯例（nginx proxy_ssl_verify 默认 off）：回源腿是网关->原站的
 // 本机/内网腿，原站自签常见，"原站零改动零配置"优先；访问控制由认证层管。
 function bindGwSrc(sock, port) {
-    sock.once('close', () => releaseGwSrcPort(port));
+    // 被动关延迟收摊（2026-12-14）：回源响应完我方往往抢在对端 FIN 之前 destroy/end =
+    // 主动关 -> 源口进 TIME_WAIT ~150s（压测实证 100/100）。收摊前先等对端 FIN（≤300ms），
+    // 变被动关口立即可复用（本机实验 REUSE-OK）；等不到才主动关并冷却避让。
+    let finSeen = false, closeQueued = null;
+    sock.on('end', () => {
+        finSeen = true;
+        if (closeQueued) { const job = closeQueued; closeQueued = null; job.fn.call(sock); }
+    });
+    const deferClose = (fn, isDestroy) => function (...args) {
+        if (args.length > 0 || finSeen || sock.destroyed) return fn.apply(sock, args);
+        if (closeQueued) {
+            // 已有关闭在排队：不抢跑，只允许升级为更强的 destroy
+            if (isDestroy && !closeQueued.isDestroy) closeQueued.fn = fn;
+            return;
+        }
+        const job = { fn: fn, isDestroy: isDestroy };
+        closeQueued = job;
+        setTimeout(() => {
+            if (closeQueued === job) {
+                closeQueued = null;
+                if (!finSeen) markCool(port);   // 超时仍没等到对端 FIN = 我方主动关，冷却避让
+                job.fn.apply(sock, args);
+            }
+        }, 300);
+    };
+    sock.destroy = deferClose(sock.destroy, true);
+    sock.end = deferClose(sock.end, false);
+    sock.once('close', () => {
+        releaseGwSrcPort(port);
+        if (!finSeen) markCool(port);   // 结束时仍是我方先关 = TIME_WAIT 锁口，避让
+    });
     sock.once('error', (e) => {
-        if (e && (e.code === 'EADDRINUSE' || e.code === 'EADDRNOTAVAIL')) releaseGwSrcPort(port);
+        if (e && (e.code === 'EADDRINUSE' || e.code === 'EADDRNOTAVAIL' || e.code === 'EACCES')) {
+            markCool(port);   // 口被系统保留/TIME_WAIT 占用，避让不再选
+        }
     });
     return sock;
 }
-function gwCreateConnection(options) {
-    const port = allocGwSrcPort();
-    return bindGwSrc(net.createConnection(Object.assign({}, options, { localPort: port })), port);
+// agent 异步 createConnection（cb 形态已实测 bun/Node 均支持）：bind 失败（撞冷却口/系统
+// 保留口）换口重试，最多 8 次；全部失败才报错。
+function gwCreateConnection(options, cb) {
+    const attempt = (n) => {
+        const port = allocGwSrcPort();
+        if (port < 0) { const e = new Error('gw src ports exhausted'); e.code = 'EADDRNOTAVAIL'; cb(e); return; }
+        const s = net.createConnection(Object.assign({}, options, { localPort: port }));
+        bindGwSrc(s, port);
+        let settled = false;
+        s.once('error', (e) => {
+            if (settled) return;
+            settled = true;
+            if (n < 8 && e && (e.code === 'EADDRINUSE' || e.code === 'EADDRNOTAVAIL' || e.code === 'EACCES')) attempt(n + 1);
+            else cb(e);
+        });
+        s.once('connect', () => {
+            if (settled) return;
+            settled = true;
+            cb(null, s);
+        });
+    };
+    attempt(0);
 }
-function gwCreateTlsConnection(options) {
-    const port = allocGwSrcPort();
-    // rejectUnauthorized:false 必须放最后强行覆盖（放前面会被 agent 传入的校验开关盖掉）
-    const opt = Object.assign({}, options, { localPort: port, rejectUnauthorized: false });
-    // SNI：bun 的 tls.connect 不像 Node 自动从 host 推 servername（考场实测 sni=None），
-    // 真 https 客户端对域名目标必带 SNI（SNI 虚主机不带就握手失败/发错证），照 Node 语义显式补
-    const host = opt.hostname || opt.host;
-    if (!opt.servername && host && !net.isIP(String(host))) opt.servername = String(host);
-    return bindGwSrc(tls.connect(opt), port);
+function gwCreateTlsConnection(options, cb) {
+    const attempt = (n) => {
+        const port = allocGwSrcPort();
+        if (port < 0) { const e = new Error('gw src ports exhausted'); e.code = 'EADDRNOTAVAIL'; cb(e); return; }
+        // rejectUnauthorized:false 必须放最后强行覆盖（放前面会被 agent 传入的校验开关盖掉）
+        const opt = Object.assign({}, options, { localPort: port, rejectUnauthorized: false });
+        // SNI：bun 的 tls.connect 不像 Node 自动从 host 推 servername（考场实测 sni=None），
+        // 真 https 客户端对域名目标必带 SNI（SNI 虚主机不带就握手失败/发错证），照 Node 语义显式补
+        const host = opt.hostname || opt.host;
+        if (!opt.servername && host && !net.isIP(String(host))) opt.servername = String(host);
+        const s = tls.connect(opt);
+        bindGwSrc(s, port);
+        let settled = false;
+        s.once('error', (e) => {
+            if (settled) return;
+            settled = true;
+            if (n < 8 && e && (e.code === 'EADDRINUSE' || e.code === 'EADDRNOTAVAIL' || e.code === 'EACCES')) attempt(n + 1);
+            else cb(e);
+        });
+        s.once('secureConnect', () => {
+            if (settled) return;
+            settled = true;
+            cb(null, s);
+        });
+    };
+    attempt(0);
 }
 const gwAgentHttp = new http.Agent({ keepAlive: true });
 gwAgentHttp.createConnection = gwCreateConnection;
@@ -571,6 +675,10 @@ proxy.on('proxyRes', (pres, req, res) => {
 // 回源失败必须留痕（502 不能无声），并给客户端明确 502
 proxy.on('error', (err, req, res) => {
     console.error('[gw] upstream request failed:', err.code || err.message);
+    if (err && err.code === 'ECONNREFUSED') {
+        // 目标死了：探测缓存作废，让下一请求重新探测（保住 auto 127.0.0.1 回退语义）
+        for (const k of Object.keys(probeOkAt)) delete probeOkAt[k];
+    }
     try {
         if (res && !res.headersSent) {
             res.writeHead(502, { 'Content-Type': 'text/plain' });
