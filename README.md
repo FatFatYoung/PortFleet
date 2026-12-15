@@ -338,6 +338,7 @@ The web UI is self-contained: no CDN, no external fonts, no analytics, no third-
 - Sustained load no longer exhausts upstream source ports and produces 502s.
 - ACL grants to non-existent users are now rejected instead of silently accepted.
 - The gateway startup banner now shows the correct version.
+- After an update the console no longer keeps showing the stale pre-update page — responses are `no-store` and signing in reloads the UI.
 
 **1.1.1.0**
 
