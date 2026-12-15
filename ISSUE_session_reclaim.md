@@ -88,8 +88,14 @@ issue 的根因定性正是靠它落的 8 条 valid=false 才定案。安全产�
   - bad json http=... body=... ——响应非合法 JSON（body 截 120 字符）
   - connect/req error: <code> ——连接失败/请求错误（管理台挂了、端口冲突等）
   - timeout 3s ——核验超时强杀
-- 脱敏（2026-12-15 硬伤修复）：bad json 的 body 先全文脱敏再截断——authorization/
-  cookie/set-cookie 值整段掩 ***，token/session/sid/password/secret/key/bearer 等
-  键值掩值；8 用例回归全过（含截断不泄半截 token）；日志仅落本机不外传
+- 脱敏（2026-12-15 硬伤修复+补强）：bad json 的 body 两段式处理——先截 4KB 上限（JWT
+  最长约 1KB 全覆盖，几十 KB 错误页不全文过正则）→ 全文脱敏 → 再截 120，防截出半截
+  token；authorization/cookie/set-cookie 值整段掩 ***，token/session/sid/password/
+  secret/key/bearer 等键值掩值（键名前缀通吃，access_token 等 query 形态同效），裸 JWT
+  （eyJ 三段无键名）单独掩；回归 20 用例全过（含 query 前缀、裸 JWT、50KB 大 body 截断
+  不泄、合成取证形态模糊样本）；日志仅落本机不外传
+- 写盘失败节流窗口（已知小缺口，排查时注意）：_afLast 时间戳先写再写盘，写盘失败
+  （磁盘满/权限错）时同 key 5s 窗口内的后续失败被节流吞掉，5s 后恢复重试
+- 保留策略（与 access 日志一致）：按天切文件、不自动清理，运维定期归档清理
 - 运维：302/认证失败排查先看当天 gw-auth-fail-*.log，与 access-*.log、admin.log
   对时间线

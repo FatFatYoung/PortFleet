@@ -273,12 +273,15 @@ function afLogPath() {
     const p2 = n => String(n).padStart(2, '0');
     return path.join(ACCESS_LOG_DIR, 'gw-auth-fail-' + `${d0.getFullYear()}-${p2(d0.getMonth() + 1)}-${p2(d0.getDate())}` + '.log');
 }
-// 凭证脱敏（2026-12-15 收编硬伤修复：bad json 截 body 有凭证泄露风险）：先全文脱敏再截断，
-// 防止截出半截 token；authorization 值整段掩掉，其余键值只掩值
+// 凭证脱敏（2026-12-15 收编硬伤修复：bad json 截 body 有凭证泄露风险）：先截 4KB 上限（JWT
+// 最长约 1KB 全覆盖，几十 KB 错误页不全文过正则）→ 全文脱敏 → 再截 120，防截出半截 token；
+// authorization/cookie/set-cookie 值整段掩掉，其余键值只掩值（键名前缀通吃，access_token 同效），
+// 裸 JWT（eyJ 三段无键名）单独掩
 function afSanitize(s) {
-    return String(s == null ? '' : s)
+    return String(s == null ? '' : s).slice(0, 4096)
         .replace(/((?:authorization|set-cookie|cookie)[\"']?\s*[=:]\s*)[^\n]*/gi, '$1***')
-        .replace(/((?:token|session|sid|passwd|password|secret|apikey|api_key|key|bearer)[\"']?\s*[=:]\s*)[\"']?[^\s&\"';,}]+[\"']?/gi, '$1***');
+        .replace(/((?:token|session|sid|passwd|password|secret|apikey|api_key|key|bearer)[\"']?\s*[=:]\s*)[\"']?[^\s&\"';,}]+[\"']?/gi, '$1***')
+        .replace(/\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*/g, '***');
 }
 function afLog(msg) {
     const now = Date.now();
