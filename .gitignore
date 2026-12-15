@@ -19,3 +19,7 @@ __pycache__/
 
 # node
 node_modules/
+
+# internal working files - never publish
+ISSUE_*.md
+set_ver.py
