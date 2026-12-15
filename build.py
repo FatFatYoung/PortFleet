@@ -40,7 +40,7 @@ def trash(path):
 
 def assert_bundle_fresh():
     """打包新鲜度哨兵：烤进 exe 的 updater.apply_update 行号必须与 src 一致。
-    防 PyInstaller 复用 src\__pycache__ 旧 pyc 把修复前的旧代码烤进包（2026-12-12 事故）。"""
+    防 PyInstaller 复用 src\\__pycache__ 旧 pyc 把修复前的旧代码烤进包（2026-12-12 事故）。"""
     import ast, marshal, types
     from PyInstaller.archive.readers import CArchiveReader, ZlibArchiveReader
     exe = os.path.join(DIST, 'PortFleet', 'PortFleet.exe')
