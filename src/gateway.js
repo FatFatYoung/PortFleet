@@ -264,6 +264,32 @@ function cookieToken(req) {
 // 调 admin 本地 API（2026-12-14 修债④）：keep-alive 连接复用——原来每请求 2 个全新 TCP
 // 连接（握手+慢启动），认证热路径大头之一；admin 侧 waitress 8 线程，复用连接完全兼容
 const adminAgent = new http.Agent({ keepAlive: true, maxSockets: 8, maxFreeSockets: 8 });
+// 认证失败诊断（2026-12-14 会话状态 bug 排查）：adminPost 失败原来静默 resolve(null)→302，
+// 302 的原因（拒连/超时/坏响应）事后无痕可查；落盘 logs\gw-auth-fail.log（5s/端点节流防刷盘）
+const _afLast = {};
+// 按天切文件（2026-12-15 收编：复用 access 日志的目录与轮转规则，同址不劈、长期运行不无限增长）
+function afLogPath() {
+    const d0 = new Date();
+    const p2 = n => String(n).padStart(2, '0');
+    return path.join(ACCESS_LOG_DIR, 'gw-auth-fail-' + `${d0.getFullYear()}-${p2(d0.getMonth() + 1)}-${p2(d0.getDate())}` + '.log');
+}
+// 凭证脱敏（2026-12-15 收编硬伤修复：bad json 截 body 有凭证泄露风险）：先全文脱敏再截断，
+// 防止截出半截 token；authorization 值整段掩掉，其余键值只掩值
+function afSanitize(s) {
+    return String(s == null ? '' : s)
+        .replace(/((?:authorization|set-cookie|cookie)[\"']?\s*[=:]\s*)[^\n]*/gi, '$1***')
+        .replace(/((?:token|session|sid|passwd|password|secret|apikey|api_key|key|bearer)[\"']?\s*[=:]\s*)[\"']?[^\s&\"';,}]+[\"']?/gi, '$1***');
+}
+function afLog(msg) {
+    const now = Date.now();
+    if (_afLast[msg.key] && now - _afLast[msg.key] < 5000) return;
+    _afLast[msg.key] = now;
+    try {
+        const p = afLogPath();
+        if (!fs.existsSync(path.dirname(p))) fs.mkdirSync(path.dirname(p), { recursive: true });
+        fs.appendFileSync(p, new Date().toISOString() + ' ' + msg.text + '\n');
+    } catch (e) {}
+}
 function adminPost(pathname, body) {
     return new Promise((resolve) => {
         const data = JSON.stringify(body);
@@ -275,10 +301,27 @@ function adminPost(pathname, body) {
         }, (res) => {
             let buf = '';
             res.on('data', (c) => buf += c);
-            res.on('end', () => { try { resolve(JSON.parse(buf)); } catch (e) { resolve({}); } });
+            res.on('end', () => {
+                try {
+                    const j = JSON.parse(buf);
+                    if (j && j.valid === false) {
+                        afLog({ key: pathname + '|invalid', text: pathname + ' valid=false (token invalid or session revoked) http=' + res.statusCode });
+                    }
+                    resolve(j);
+                } catch (e) {
+                    afLog({ key: pathname + '|badjson', text: pathname + ' bad json http=' + res.statusCode + ' body=' + afSanitize(buf).slice(0, 120) });
+                    resolve({});
+                }
+            });
         });
-        req.on('error', () => resolve(null));   // admin 挂 = fail-closed
-        req.setTimeout(3000, () => { req.destroy(); resolve(null); });
+        req.on('error', (e) => {
+            afLog({ key: pathname + '|err', text: pathname + ' connect/req error: ' + (e.code || e.message) });
+            resolve(null);   // admin 挂 = fail-closed
+        });
+        req.setTimeout(3000, () => {
+            afLog({ key: pathname + '|timeout', text: pathname + ' timeout 3s' });
+            req.destroy(); resolve(null);
+        });
         req.end(data);
     });
 }

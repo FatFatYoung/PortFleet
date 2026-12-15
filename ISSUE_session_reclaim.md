@@ -68,3 +68,28 @@
 低配机 C 档 12s，warmup→D 间隙实测 **35s** < 90s 回收线，碰不到；高配机脏轮间隙
 **145s** 跨线。低配机全绿不是"低配机没这 bug"，是 bench 流程恰好躲过——**生产环境
 静默间隔往往比 bench 更长，不能以低配机全绿推断生产不触发**。
+
+## 诊断日志：logs/gw-auth-fail-YYYY-MM-DD.log（2026-12-15 收编为产品功能）
+
+本 issue 排查中补上的诊断埋点，已收编为产品诊断功能（不是临时调试代码）：adminPost
+失败原来静默 resolve(null)（fail-closed 拒绝但不解释），认证热路径失败无痕可查——本
+issue 的根因定性正是靠它落的 8 条 valid=false 才定案。安全产品的 fail-closed 路径失败
+要有审计，此日志即该审计线。
+
+- 位置：与 access 日志同目录同轮转规则（logs/gw-auth-fail-YYYY-MM-DD.log 按天切，
+  复用 ACCESS_LOG_DIR 同址规则，装机=<root>\logs、开发=src\logs，不劈址、不无限增长）
+- 触发：网关→管理台核验请求（adminPost：token 校验、gw-login、心跳）失败时落一条；
+  正常请求零影响（失败路径才写）
+- 节流：每类 key 5 秒一条（防 admin 持续挂掉刷盘）；Node 单线程下写入原子串行，
+  不阻塞失败路径
+- 四类事件（时间戳 + 端点 + 成因）：
+  - valid=false (token invalid or session revoked) http=... ——管理台应答但拒认
+    （会话被回收/吊销/过期）
+  - bad json http=... body=... ——响应非合法 JSON（body 截 120 字符）
+  - connect/req error: <code> ——连接失败/请求错误（管理台挂了、端口冲突等）
+  - timeout 3s ——核验超时强杀
+- 脱敏（2026-12-15 硬伤修复）：bad json 的 body 先全文脱敏再截断——authorization/
+  cookie/set-cookie 值整段掩 ***，token/session/sid/password/secret/key/bearer 等
+  键值掩值；8 用例回归全过（含截断不泄半截 token）；日志仅落本机不外传
+- 运维：302/认证失败排查先看当天 gw-auth-fail-*.log，与 access-*.log、admin.log
+  对时间线
