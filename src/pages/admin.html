@@ -676,11 +676,9 @@ async function loadTraffic(p) {
 async function adminLogin() {
   const r = await api('/api/admin/login', {username: $('li-user').value, password: $('li-pass').value});
   if (r.ok) {
-    $('login-mask').style.display = 'none';
-    loadAll();
-    // 登录后补快轮询（页面加载时的快轮询都在登录前被 401 吃掉，不能干等 60s）
-    setTimeout(updPoll, 3000);
-    setTimeout(updPoll, 9000);
+    // 登录后整页重载，拿服务端当前模板（2026-12-15 修：OTA 升级后旧页面缓存残留，
+    // 只藏遮罩会继续显示旧版本 DOM，必须重载）
+    location.reload();
   }
   else toast(r.error || t('toast_login_fail'), true);
 }

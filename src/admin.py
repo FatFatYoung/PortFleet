@@ -407,6 +407,14 @@ def _admin_reach_gate():
                                          'Admin console is in LAN mode: local network sources only.')), 403
 
 
+@app.after_request
+def _no_store(resp):
+    """管理台全响应禁缓存（2026-12-15 修：OTA 升级后 location.reload() 命中浏览器启发式缓存，
+    登录后仍显示旧版本页面，需手动刷新）。管理台全是实时数据，无缓存价值。"""
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
+
 # ---------------- admin auth ----------------
 def require_admin():
     token = request.cookies.get(load_config().get('cookie_name', 'portfleet_token'))
