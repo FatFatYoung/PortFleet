@@ -1,6 +1,7 @@
 [
   {
     "version": "1.1.2.0",
+    "date": "2026-12-15",
     "notes": "New features\n\n- Admin console reach mode: choose who can reach the login gate \u2014 local / LAN / internet (default local).\n- Auth-fail diagnostic log (`logs\\gw-auth-fail-YYYY-MM-DD.log`): fail-closed authentication failures now leave a throttled, credential-redacted trail (invalid token / bad response / connect error / timeout) \u2014 silent rejections become diagnosable.\n\nImprovements\n\n- Auth hot path: the gateway merges the auth check into a single admin round trip, briefly caches auth results, throttles presence writes and keeps admin connections alive \u2014 full-chain throughput rises from ~88 to ~500 requests/s at single concurrency, latency stays in the interactive-imperceptible range.\n\nFixes\n\n- Session reclaim sweep no longer kills still-active sessions (expiry is now an absolute deadline instead of a sliding activity check).\n- Sustained load no longer exhausts upstream source ports and produces 502s.\n- ACL grants to non-existent users are now rejected instead of silently accepted.\n- The gateway startup banner now shows the correct version.\n- After an update the console no longer keeps showing the stale pre-update page \u2014 responses are `no-store` and signing in reloads the UI."
   },
   {
