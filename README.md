@@ -321,7 +321,25 @@ The web UI is self-contained: no CDN, no external fonts, no analytics, no third-
 
 ## Changelog
 
-**1.1.1.0 (Latest)**
+**1.1.2.0 (Latest)**
+
+**New features**
+
+- Admin console reach mode: choose who can reach the login gate — local / LAN / internet (default local).
+- Auth-fail diagnostic log (`logs\gw-auth-fail-YYYY-MM-DD.log`): fail-closed authentication failures now leave a throttled, credential-redacted trail (invalid token / bad response / connect error / timeout) — silent rejections become diagnosable.
+
+**Improvements**
+
+- Auth hot path: the gateway merges the auth check into a single admin round trip, briefly caches auth results, throttles presence writes and keeps admin connections alive — full-chain throughput rises from ~88 to ~500 requests/s at single concurrency, latency stays in the interactive-imperceptible range.
+
+**Fixes**
+
+- Session reclaim sweep no longer kills still-active sessions (expiry is now an absolute deadline instead of a sliding activity check).
+- Sustained load no longer exhausts upstream source ports and produces 502s.
+- ACL grants to non-existent users are now rejected instead of silently accepted.
+- The gateway startup banner now shows the correct version.
+
+**1.1.1.0**
 
 **Fixes**
 
