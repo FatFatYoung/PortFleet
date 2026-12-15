@@ -89,7 +89,6 @@ Heartbeat polling is not logged. Files rotate by day; nothing leaves the machine
 
 ### Auto update
 
-Same design as the the legacy product / the legacy product family:
 
 - The admin console detects new releases (first check 30 s after start, then every 4 h; the page re-polls every 60 s) and shows a banner + dialog with the release notes
 - The update installs **only after the administrator confirms** — nothing is ever swapped silently

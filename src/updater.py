@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""PortFleet updater.py - 自动检测升级（照 既定设计）
+"""PortFleet updater.py - 自动检测升级（按既定设计）
 检测 GitHub Releases -> 管理页横幅确认 -> asset.digest 四重验包 -> 副本换手续 -> 健康检查 -> 失败回滚
 升级保 config.json / gateway.db / 自启任务 / WinDivert 驱动
 
@@ -75,7 +75,7 @@ def _get(url):
         return json.loads(r.read().decode())
 
 
-# ---------- 自更新状态机（照 既定设计：idle|available|downloading|ready|installing|failed） ----------
+# ---------- 自更新状态机（按既定设计：idle|available|downloading|ready|installing|failed） ----------
 # update_state.json = {skipped:[...], result, to, error, upd:{state,latest,notes,assetName,assetSize,
 #                     assetUrl,mirrorUrl,digest,dlPath,dlBytes,error,checkedAt}}（跨进程、跨重启）
 

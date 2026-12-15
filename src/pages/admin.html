@@ -106,7 +106,7 @@
   </div>
 </div>
 
-<!-- 更新横幅/对话框由自更新模块动态创建（照 既定设计） -->
+<!-- 更新横幅/对话框由自更新模块动态创建（按既定设计） -->
 
 
 <div class="top">
@@ -688,7 +688,7 @@ async function adminLogout() {
   location.reload();
 }
 
-/* ===== 自更新模块（照 既定设计 1:1）：横幅 + 更新对话框 + 进度；绝不自动安装 ===== */
+/* ===== 自更新模块（按既定设计 1:1）：横幅 + 更新对话框 + 进度；绝不自动安装 ===== */
 var UPD = { snap: null, banner: null, dlg: null, timer: 0, installing: false, preVer: '' };
 function updLS(k, v) {   // localStorage 护套：无浏览器骨架/隐私模式不炸
   try {
