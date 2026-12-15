@@ -2,7 +2,7 @@
 """PortFleet 冒烟E: frozen 打包产物全组件验证（portfleet.exe + gateway.exe 形态）"""
 import subprocess, sys, time, json, os, urllib.request, urllib.error, http.cookiejar
 
-EXE = r'C:\Users\you\WORKSPACE\workspaces\default\project\PortFleet\dist\PortFleet-1.0.0.0\portfleet\portfleet.exe'
+EXE = os.environ.get('PF_FROZEN_EXE', r'dist\portfleet\portfleet.exe')   # 跑测试时传 PF_FROZEN_EXE 指向解包目录
 SRC = os.path.join(os.path.dirname(EXE), 'src')
 ok_count = 0
 fail_count = 0

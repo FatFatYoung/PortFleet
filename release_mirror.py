@@ -73,9 +73,25 @@ def write_latest_json(site_docs, ver, date, digest, size, tag=None):
     if os.path.exists(path):
         with open(path, encoding='utf-8') as f:
             data = json.load(f)
-    notes = data.get('notes', '')
-    if re.search(r'SHA-256: [0-9a-fA-F]{64}', notes):
-        notes = re.sub(r'SHA-256: [0-9a-fA-F]{64}', 'SHA-256: ' + digest, notes)
+    notes = ''
+    changelog_path = os.path.join(site_docs, 'changelog.json')
+    if os.path.exists(changelog_path):
+        try:
+            entries = json.load(open(changelog_path, encoding='utf-8'))
+            for e in entries:
+                if e.get('version') == ver:
+                    notes = e.get('notes', '')
+                    break
+        except Exception:
+            notes = ''
+    if not notes:
+        notes = data.get('notes', '')
+    # 2026-12-15 修：官网 Changelog 当前版卡渲染 latest.json 的 notes，须为本版更新说明；
+    # 原逻辑保留旧 notes 导致卡片一直显示产品通用介绍。旧 SHA/Website 行剥掉统一重拼。
+    notes = re.sub(r'\n*Verify the download - SHA-256: [0-9a-fA-F]{64}', '', notes)
+    notes = re.sub(r'\n*Website: \S+', '', notes)
+    notes = (notes.rstrip() + '\n\nVerify the download - SHA-256: ' + digest +
+             '\n\nWebsite: https://fatfatyoung.github.io/PortFleet/')
     data.update({
         'schema': 1,
         'name': 'PortFleet',

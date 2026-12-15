@@ -85,7 +85,7 @@ try:
     procs.append(subprocess.Popen([py, os.path.join(SRC, 'admin.py')], cwd=SRC))
     procs.append(subprocess.Popen([py, os.path.join(SRC, 'authsvc.py')], cwd=SRC))
     procs.append(subprocess.Popen([py, os.path.join(SRC, 'redirector.py')], cwd=SRC))
-    procs.append(subprocess.Popen([py, r'C:\Users\you\.bun\bin\bun.exe', os.path.join(SRC, 'gateway.js')], cwd=SRC))
+    procs.append(subprocess.Popen([py, os.path.expanduser(r'~\.bun\bin\bun.exe'), os.path.join(SRC, 'gateway.js')], cwd=SRC))
     time.sleep(8)
 
     # 1 未认证访问 LAN:3000 -> 应 302 到认证页（截获生效的证据）

@@ -154,7 +154,7 @@ def find_gateway_exe():
     exe = os.path.join(SRC_DIR, 'gateway.exe')
     if os.path.exists(exe):
         return [exe]
-    bun = r'C:\Users\you\.bun\bin\bun.exe'
+    bun = os.path.expanduser(r'~\.bun\bin\bun.exe')
     src = os.path.join(SRC_DIR, 'gateway.js')
     if os.path.exists(bun):
         return [bun, src]

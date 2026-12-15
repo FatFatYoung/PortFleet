@@ -66,7 +66,7 @@ try:
     procs.append(subprocess.Popen([py, os.path.join(SRC, 'admin.py')], cwd=SRC))
     procs.append(subprocess.Popen([py, os.path.join(SRC, 'authsvc.py')], cwd=SRC))
     procs.append(subprocess.Popen([py, os.path.join(SRC, 'redirector.py')], cwd=SRC, env=env))
-    procs.append(subprocess.Popen([r'C:\Users\you\.bun\bin\bun.exe', os.path.join(SRC, 'gateway.js')], cwd=SRC))
+    procs.append(subprocess.Popen([os.path.expanduser(r'~\.bun\bin\bun.exe'), os.path.join(SRC, 'gateway.js')], cwd=SRC))
     time.sleep(10)
 
     # 1 未认证 -> 302 认证页（截获+网关生效的证据）

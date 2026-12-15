@@ -12,7 +12,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(BASE, 'src')
 DIST = os.path.join(BASE, 'dist')
 BUILD = os.path.join(BASE, 'build')
-BUN = r'C:\Users\you\.bun\bin\bun.exe'
+BUN = os.path.expanduser(r'~\.bun\bin\bun.exe')
 SZ = r'C:\Program Files\7-Zip\7z.exe'
 PY = sys.executable
 
@@ -104,7 +104,7 @@ def main():
          '--outfile', os.path.join(DIST, 'gateway.exe')])
 
     # 2) 主程序 onedir（noconsole：全程无窗口，输出进 logs\）
-    windivert_dll = r'C:\Users\you\AppData\Local\Programs\Python\Python312\Lib\site-packages\pydivert\windivert_dll'
+    windivert_dll = os.path.expanduser(r'~\AppData\Local\Programs\Python\Python312\Lib\site-packages\pydivert\windivert_dll')
     run([PY, '-m', 'PyInstaller', '--onedir', '--noconsole', '--name', 'PortFleet', '--noconfirm',
          '--uac-admin',
          '--version-file', os.path.join(BASE, 'version_info.txt'), '--icon', os.path.join(BASE, 'installer', 'icon.ico'),

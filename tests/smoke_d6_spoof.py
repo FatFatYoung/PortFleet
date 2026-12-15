@@ -14,7 +14,7 @@ py = sys.executable
 from pydivert import WinDivert, Packet, Direction
 from pydivert.consts import Flag
 
-LAN = '192.0.2.10'
+LAN = os.environ.get('PF_TEST_LAN', '192.0.2.10')   # 跑测试传 PF_TEST_LAN=本机内网 IP
 CLIENT = '192.0.2.55'   # TEST-NET 伪造外部客户端（回程包路由黑洞，不出网危害）
 SPOOF_PORT = 55555
 LISTEN = 3000

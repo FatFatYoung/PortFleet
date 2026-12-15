@@ -173,7 +173,7 @@ Two things the installer does for you that source runs do not: the AtLogOn auto-
 
 ```bat
 :: gateway (Node side)
-C:\Users\you\.bun\bin\bun.exe build --compile src\gateway.js --outfile dist\gateway.exe
+%USERPROFILE%\.bun\bin\bun.exe build --compile src\gateway.js --outfile dist\gateway.exe
 
 :: full chain: gateway + main program + installer -> dist\PortFleet.exe
 python build.py

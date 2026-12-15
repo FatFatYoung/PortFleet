@@ -17,7 +17,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PAGE = os.path.join(ROOT, 'src', 'pages', 'admin.html')
-BUN = r'C:\Users\you\.bun\bin\bun.exe'
+BUN = os.path.expanduser(r'~\.bun\bin\bun.exe')
 
 src = io.open(PAGE, encoding='utf-8').read()
 # 防回潮哨兵：HTML 区（script 外）不许出现 \\' 字面反斜杠单引号

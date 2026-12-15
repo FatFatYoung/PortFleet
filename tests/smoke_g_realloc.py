@@ -15,7 +15,7 @@ import atexit, json, os, shutil, socket, subprocess, sys, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'src')
 TMP = os.path.join(ROOT, 'tests', '_tmp_realloc')
-BUN = r'C:\Users\you\.bun\bin\bun.exe'
+BUN = os.path.expanduser(r'~\.bun\bin\bun.exe')
 sys.path.insert(0, SRC)
 import redirector
 

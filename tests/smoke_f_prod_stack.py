@@ -10,7 +10,7 @@ DIST_EXE = os.path.join(PROJ, 'dist', 'PortFleet.exe')
 DST = r'C:\PortFleet'
 SRC = os.path.join(DST, 'src')
 CONFIG_PATH = os.path.join(SRC, 'config.json')
-LAN = '192.0.2.10'
+LAN = os.environ.get('PF_TEST_LAN', '192.0.2.10')   # 跑测试传 PF_TEST_LAN=本机内网 IP
 CLIENT = '192.0.2.55'
 SPOOF_PORT = 55555
 SPOOF_PORT2 = 55556
