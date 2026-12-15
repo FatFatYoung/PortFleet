@@ -250,6 +250,8 @@ def init_db():
         conn.execute('ALTER TABLE sessions ADD COLUMN client_ip TEXT')
     if 'user_agent' not in _cols:
         conn.execute('ALTER TABLE sessions ADD COLUMN user_agent TEXT')
+    if 'has_beacon' not in _cols:
+        conn.execute('ALTER TABLE sessions ADD COLUMN has_beacon INTEGER DEFAULT 0')
     cur = conn.execute('SELECT COUNT(*) FROM users WHERE is_admin=1')
     if cur.fetchone()[0] == 0:
         conn.execute('INSERT INTO users (username,password_hash,is_admin,must_change_password,created_at) VALUES (?,?,?,?,?)',
@@ -509,15 +511,26 @@ def gw_login():
 
 # ---------------- 在线状态（页面心跳） ----------------
 def sweep_presence(db):
-    """痕迹清扫：崩溃/断电/丢 beacon 的，痕迹过期即切断（关页 beacon 到达 = 立即切断）。
-    90s 阈值：后台标签页定时器被 Chrome 节流到约 1 次/分钟，留 30s 余量不误伤后台页。"""
+    """痕迹清扫 + 会话回收（2026-12-15 分场景语义，拍板保留关页即断兜底）。
+    - 浏览器会话（has_beacon=1，gw-heartbeat 置位、不可逆）：90s 无痕迹且无活跃页面
+      = 关页/崩溃/断网兜底切断，保留"关页即断"安全语义（共享设备保护）。
+    - 纯 API 会话（has_beacon=0）：只判 expires_at 绝对过期，不再被 90s 空窗误杀
+      （2026-12-14 高配机 302 根因，见 ISSUE_session_reclaim.md）。expires_at 语义
+      = 从登录起最长 session_hours，最后 session_hours/2 内有操作则续到操作时刻 +
+      session_hours（非严格滑动窗口）。
+    90s 痕迹阈值：Chrome 后台标签页定时器节流到约 1 次/分钟，留 30s 余量。"""
     now = int(time.time())
     db.execute('DELETE FROM hb_pages WHERE ts < ?', (now - 90,))
     for row in db.execute('SELECT username FROM hb_touch WHERE ts < ?', (now - 90,)).fetchall():
         u = row['username']
-        if not db.execute('SELECT 1 FROM hb_pages WHERE username=? LIMIT 1', (u,)).fetchone():
-            db.execute('DELETE FROM sessions WHERE username=? AND scope=?', (u, 'gateway'))
-            db.execute('DELETE FROM hb_touch WHERE username=?', (u,))
+        if (db.execute('SELECT 1 FROM sessions WHERE username=? AND scope=? '
+                       'AND has_beacon=1 LIMIT 1', (u, 'gateway')).fetchone()
+                and not db.execute('SELECT 1 FROM hb_pages WHERE username=? LIMIT 1',
+                                   (u,)).fetchone()):
+            db.execute('DELETE FROM sessions WHERE username=? AND scope=? '
+                       'AND has_beacon=1', (u, 'gateway'))
+    db.execute('DELETE FROM sessions WHERE expires_at < ?', (now,))
+    db.execute('DELETE FROM hb_touch WHERE ts < ?', (now - 90,))
     db.commit()
 
 
@@ -560,6 +573,13 @@ def gw_heartbeat():
     db.execute('INSERT INTO hb_pages (username,page_id,ts) VALUES (?,?,?) '
                'ON CONFLICT(username,page_id) DO UPDATE SET ts=excluded.ts',
                (user, page, int(time.time())))
+    # 页面心跳 = 浏览器用户标记（不可逆；置 1 后该会话永久适用"关页/崩溃 90s 兜底"语义）
+    db.execute("UPDATE sessions SET has_beacon=1 WHERE username=? AND scope='gateway'", (user,))
+    # 心跳 = 最后"活"信号，写 touch 供 sweep 的离线判据用（gw-login 不写 touch，
+    # 纯靠登录基线会让 beacon 分支入口恒空——2026-12-15 验证抓的）
+    db.execute('INSERT INTO hb_touch (username,ts) VALUES (?,?) '
+               'ON CONFLICT(username) DO UPDATE SET ts=excluded.ts',
+               (user, int(time.time())))
     db.commit()
     return jsonify(ok=True)
 
