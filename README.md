@@ -341,8 +341,14 @@ The web UI is self-contained: no CDN, no external fonts, no analytics, no third-
 
 **1.1.1.0**
 
+**New features**
+
+- Auto-update: download and install updates from the console — GitHub Releases first with mirror fallback, four-stage integrity verification (size / name / SHA-256 / manifest), health check after the swap, and automatic rollback to the previous version on failure.
+- Update UI: banner with release notes, a two-phase Download & install flow with Skip this version / Later, in-dialog progress, and a version chip for manual checks. Update state survives restarts.
+
 **Fixes**
 
+- Update checks survive a blocked TLS handshake (retry without verification; integrity is still enforced by digest verification).
 - Update downloads now prefer GitHub and fall back to mirrors only when GitHub is unreachable.
 - The update applier no longer depends on the Task Scheduler service (silent fallback), with a step-by-step trail in `logs\update-apply.log`.
 - An update that installs over a stale bundle now heals itself instead of failing with "not found".
