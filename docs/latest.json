@@ -3,7 +3,7 @@
   "name": "PortFleet",
   "version": "1.1.2.0",
   "pub_date": "2026-12-15",
-  "notes": "New features\n\n- Admin console reach mode: choose who can reach the login gate — local / LAN / internet (default local).\n- Auth-fail diagnostic log (`logs\\gw-auth-fail-YYYY-MM-DD.log`): fail-closed authentication failures now leave a throttled, credential-redacted trail (invalid token / bad response / connect error / timeout) — silent rejections become diagnosable.\n\nImprovements\n\n- Auth hot path: the gateway merges the auth check into a single admin round trip, briefly caches auth results, throttles presence writes and keeps admin connections alive — full-chain throughput rises from ~88 to ~500 requests/s at single concurrency, latency stays in the interactive-imperceptible range.\n\nFixes\n\n- Session reclaim sweep no longer kills still-active sessions (expiry is now an absolute deadline instead of a sliding activity check).\n- Sustained load no longer exhausts upstream source ports and produces 502s.\n- ACL grants to non-existent users are now rejected instead of silently accepted.\n- The gateway startup banner now shows the correct version.\n- After an update the console no longer keeps showing the stale pre-update page — responses are `no-store` and signing in reloads the UI.\n\nVerify the download - SHA-256: 325ebf780e2f35208dbc04bfb8af8f22fe9f70fda7ec4de00dbf8ba25f1b05d4\n\nWebsite: https://fatfatyoung.github.io/PortFleet/",
+  "notes": "New features\n\n- Admin console reach mode: choose who can reach the login gate — local / LAN / internet (default local).\n- Auth-fail diagnostic log (`logs\\gw-auth-fail-YYYY-MM-DD.log`): fail-closed authentication failures now leave a throttled, credential-redacted trail (invalid token / bad response / connect error / timeout) — silent rejections become diagnosable.\n\nImprovements\n\n- Auth hot path: the gateway merges the auth check into a single admin round trip, briefly caches auth results, throttles presence writes and keeps admin connections alive — full-chain throughput rises from ~88 to ~500 requests/s at single concurrency, latency stays in the interactive-imperceptible range.\n\nFixes\n\n- Session reclaim sweep no longer kills still-active sessions (expiry is now an absolute deadline instead of a sliding activity check).\n- Sustained load no longer exhausts upstream source ports and produces 502s.\n- ACL grants to non-existent users are now rejected instead of silently accepted.\n- The gateway startup banner now shows the correct version.\n- After an update the console no longer keeps showing the stale pre-update page — responses are `no-store` and signing in reloads the UI.\n\nVerify the download - SHA-256: bc0560aeed85afb0853c045ab952e0191d045846fed7186d710b2e734cbe876f\n\nWebsite: https://fatfatyoung.github.io/PortFleet/",
   "downloads": [
     {
       "os": "windows",
@@ -12,8 +12,8 @@
       "mirrors": [
         "https://github.com/FatFatYoung/PortFleet/releases/download/v1.1.2.0/PortFleet.exe"
       ],
-      "sha256": "325ebf780e2f35208dbc04bfb8af8f22fe9f70fda7ec4de00dbf8ba25f1b05d4",
-      "size": 87473433
+      "sha256": "bc0560aeed85afb0853c045ab952e0191d045846fed7186d710b2e734cbe876f",
+      "size": 87475536
     }
   ]
 }
