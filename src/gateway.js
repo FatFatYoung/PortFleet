@@ -836,4 +836,4 @@ setInterval(applyConfig, 3000);
 
 applyConfig();
 console.log('[gw] base dir', BASE_DIR, '| config', CONFIG_PATH, fs.existsSync(CONFIG_PATH) ? 'OK' : 'MISSING');
-console.log('[gw] PortFleet auth gateway started v1.1.1.0');
+console.log('[gw] PortFleet auth gateway started v1.1.2.0');
