@@ -114,6 +114,7 @@
   <div class="tabs">
     <a id="tab-status" class="on" onclick="showTab('status')" data-i18n="tab_status">运行状态</a>
     <a id="tab-ports" onclick="showTab('ports')" data-i18n="tab_ports">端口管理</a>
+    <a id="tab-relay" onclick="showTab('relay')" data-i18n="tab_relay">端口映射</a>
     <a id="tab-users" onclick="showTab('users')" data-i18n="tab_users">用户管理</a>
     <a id="tab-fw" onclick="showTab('fw')" data-i18n="tab_fw">防火墙管理</a>
   </div>
@@ -133,6 +134,7 @@
       <h2 data-i18n="sec_status">运行状态</h2>
       <div class="stat" id="stat"></div>
       <div class="stat" id="stat2"></div>
+      <div class="stat" id="stat3"></div>
     </div>
 
     <div class="panel" style="margin-top:20px">
@@ -274,6 +276,193 @@
     </div>
   </div>
 
+  <!-- ============ 端口映射（中继服务端 + 映射客户端） ============ -->
+  <div id="view-relay" class="tabview" style="display:none">
+    <!-- 中继服务端 -->
+    <div class="panel">
+      <h2 data-i18n="sec_relay_srv">中继服务端（接收内网客户端映射）</h2>
+      <div class="muted" id="rs-status-line" style="margin-top:0;margin-bottom:12px">-</div>
+
+      <div class="grid" style="gap:14px">
+        <div>
+          <div class="row" style="margin-top:0">
+            <label><input type="checkbox" id="rs-enabled"> <span data-i18n="rs_enable">启用中继服务端</span></label>
+            <span class="muted" style="margin:0" data-i18n="rs_ctrl_port">控制端口</span>
+            <input id="rs-control-port" style="width:90px">
+            <span class="muted" style="margin:0" data-i18n="rs_ctrl_reach">控制口模式</span>
+            <select id="rs-reach-mode">
+              <option value="intranet" data-i18n="mode_intranet">本地模式</option>
+              <option value="lan" data-i18n="mode_lan">局域网模式</option>
+              <option value="internet" data-i18n="mode_internet">互联网模式</option>
+            </select>
+          </div>
+          <div class="row">
+            <span class="muted" style="margin:0" data-i18n="rs_def_reach">映射口默认模式</span>
+            <select id="rs-def-reach">
+              <option value="intranet" data-i18n="mode_intranet">本地模式</option>
+              <option value="lan" data-i18n="mode_lan">局域网模式</option>
+              <option value="internet" data-i18n="mode_internet">互联网模式</option>
+            </select>
+            <label><input type="checkbox" id="rs-tls" onchange="rsTlsToggle()"> <span data-i18n="rs_tls">控制通道 TLS</span></label>
+            <select id="rs-tls-mode" onchange="rsTlsToggle()">
+              <option value="auto" data-i18n="tls_auto">自动生成自签</option>
+              <option value="file" data-i18n="tls_file">自定义证书</option>
+            </select>
+          </div>
+          <div class="row" id="rs-tls-files" style="display:none">
+            <input id="rs-tls-cert" data-i18n-ph="ph_tls_cert" placeholder="证书文件路径 (PEM)" style="flex:1;min-width:160px">
+            <input id="rs-tls-key" data-i18n-ph="ph_tls_key" placeholder="私钥文件路径 (PEM)" style="flex:1;min-width:160px">
+          </div>
+        </div>
+        <div>
+          <div class="row" style="margin-top:0">
+            <input id="rs-c-wl" data-i18n-ph="ph_client_wl" placeholder="客户端 IP 白名单（逗号分隔，空=全放行）" style="flex:1;min-width:180px">
+            <input id="rs-c-bl" data-i18n-ph="ph_client_bl" placeholder="客户端 IP 黑名单" style="flex:1;min-width:140px">
+          </div>
+          <div class="row">
+            <input id="rs-v-wl" data-i18n-ph="ph_visitor_wl" placeholder="访客 IP 白名单（空=全放行）" style="flex:1;min-width:160px">
+            <input id="rs-v-bl" data-i18n-ph="ph_visitor_bl" placeholder="访客 IP 黑名单" style="flex:1;min-width:140px">
+          </div>
+          <div class="row">
+            <input id="rs-trusted" data-i18n-ph="ph_trusted_proxies" placeholder="可信代理 IP（默认信任 127.0.0.1,::1）" style="flex:1;min-width:220px">
+            <button onclick="saveRelayServer()" data-i18n="save_apply">修改并生效</button>
+          </div>
+        </div>
+      </div>
+      <div class="muted" data-i18n="hint_relay_srv">兼容标准 v1 映射客户端直连。控制口和每个中继端口均受全局防火墙与本地/局域网/互联网模式控制；约 1-3 秒热生效。</div>
+    </div>
+
+    <!-- 中继接入客户端管理 -->
+    <div class="panel" style="margin-top:20px">
+      <h2 data-i18n="sec_relay_clients">中继客户端管理</h2>
+      <table>
+        <thead><tr>
+          <th data-i18n="col_client_id">客户端 ID</th>
+          <th data-i18n="col_allowed_ports">允许端口范围</th>
+          <th data-i18n="col_client_status">状态</th>
+          <th data-i18n="col_streams">活跃流</th>
+          <th></th>
+        </tr></thead>
+        <tbody id="relay-clients-list"></tbody>
+      </table>
+      <div class="row">
+        <input id="rc-new-id" data-i18n-ph="ph_client_id" placeholder="客户端 ID" style="width:140px">
+        <input id="rc-new-tok" data-i18n-ph="ph_client_tok_opt" placeholder="Token（留空自动生成）" style="width:200px">
+        <input id="rc-new-ports" data-i18n-ph="ph_allowed_ports" placeholder="允许端口范围 (默认 1000-65535)" style="width:200px">
+        <button onclick="addRelayClient()" data-i18n="add">添加</button>
+      </div>
+      <div class="muted" data-i18n="hint_relay_clients">Token 仅以 PBKDF2 哈希入库（零明文落盘）；自动生成或重置时仅展示一次，请妥善保存到客户端。</div>
+    </div>
+
+    <!-- 中继端口与策略 -->
+    <div class="panel" style="margin-top:20px">
+      <h2 data-i18n="sec_relay_ports">中继端口与访问策略</h2>
+      <table>
+        <thead><tr>
+          <th data-i18n="col_client_id">客户端 ID</th>
+          <th data-i18n="col_relay_port">中继端口</th>
+          <th data-i18n="col_target">内网目标</th>
+          <th data-i18n="col_mode">转发模式</th>
+          <th data-i18n="col_reach">访问模式</th>
+          <th data-i18n="col_streams">活跃流</th>
+          <th></th>
+        </tr></thead>
+        <tbody id="relay-ports-list"></tbody>
+      </table>
+      <div id="rp-editor" style="display:none;margin-top:14px;padding:14px;background:#0f172a;border:1px solid #334155;border-radius:8px">
+        <div style="font-size:13px;color:#38bdf8;margin-bottom:8px" id="rp-editor-title">-</div>
+        <input type="hidden" id="rp-key">
+        <div class="row" style="margin-top:0">
+          <input id="rp-name" data-i18n-ph="ph_name" placeholder="名称" style="width:130px">
+          <select id="rp-proto">
+            <option value="tcp" data-i18n="relay_proto_tcp">纯 TCP 透传</option>
+            <option value="web_auth" data-i18n="relay_proto_web">Web 登录认证</option>
+          </select>
+          <select id="rp-scheme">
+            <option value="http">HTTP</option>
+            <option value="https">HTTPS</option>
+          </select>
+          <select id="rp-auth">
+            <option value="required" data-i18n="auth_required">需登录</option>
+            <option value="off" data-i18n="auth_off">免登录</option>
+          </select>
+          <select id="rp-reach">
+            <option value="intranet" data-i18n="mode_intranet">本地模式</option>
+            <option value="lan" data-i18n="mode_lan">局域网模式</option>
+            <option value="internet" data-i18n="mode_internet">互联网模式</option>
+          </select>
+          <label><input type="checkbox" id="rp-enabled" checked> <span data-i18n="rp_enable">启用端口</span></label>
+        </div>
+        <div class="row">
+          <input id="rp-v-wl" data-i18n-ph="ph_visitor_wl" placeholder="访客 IP 白名单（空=全放行）" style="flex:1;min-width:180px">
+          <input id="rp-v-bl" data-i18n-ph="ph_visitor_bl" placeholder="访客 IP 黑名单" style="flex:1;min-width:160px">
+          <button onclick="saveRelayPortPolicy()" data-i18n="save_apply">修改并生效</button>
+          <button class="ghost" onclick="closeRelayPortEditor()" data-i18n="btn_cancel">取消</button>
+        </div>
+        <div class="muted" data-i18n="hint_relay_ports">纯 TCP 透传适用于 SSH/RDP/数据库/任意 TCP；Web 登录认证适用于 HTTP/HTTPS 穿透，启用后将自动接入 PortFleet 统一登录门与「端口管理 → 用户 ACL」。</div>
+      </div>
+    </div>
+
+    <!-- 映射客户端 -->
+    <div class="panel" style="margin-top:20px">
+      <h2 data-i18n="sec_relay_cli">映射客户端（本机连到远端中继服务器）</h2>
+      <div class="muted" id="rm-status-line" style="margin-top:0;margin-bottom:12px">-</div>
+
+      <div class="grid" style="gap:14px">
+        <div>
+          <div class="row" style="margin-top:0">
+            <label><input type="checkbox" id="rm-enabled"> <span data-i18n="rm_enable">启用映射客户端</span></label>
+            <input id="rm-host" data-i18n-ph="ph_rm_host" placeholder="服务端地址 (IP 或域名)" style="flex:1;min-width:150px">
+            <input id="rm-port" data-i18n-ph="ph_rm_port" placeholder="端口" style="width:80px">
+          </div>
+          <div class="row">
+            <input id="rm-id" data-i18n-ph="ph_rm_id" placeholder="客户端 ID" style="width:150px">
+            <input id="rm-token" type="password" data-i18n-ph="ph_rm_token" placeholder="Token（留空保持原值）" style="flex:1;min-width:150px">
+          </div>
+          <div class="row">
+            <label><input type="checkbox" id="rm-tls"> <span data-i18n="rs_tls">控制通道 TLS</span></label>
+            <label><input type="checkbox" id="rm-insecure"> <span data-i18n="rm_tls_insecure">跳过证书校验</span></label>
+            <input id="rm-ca" data-i18n-ph="ph_rm_ca" placeholder="CA 证书路径（可选）" style="flex:1;min-width:150px">
+          </div>
+          <div class="row">
+            <button onclick="saveRelayClientCfg()" data-i18n="save_apply">修改并生效</button>
+            <button class="ghost" onclick="reconnectRelayClient()" data-i18n="rm_reconnect">立即重连</button>
+          </div>
+        </div>
+        <div>
+          <div class="muted" style="margin-top:0;margin-bottom:6px" data-i18n="rm_logs_title">运行日志</div>
+          <pre id="rm-logs" style="background:#0f172a;border:1px solid #283548;border-radius:6px;padding:10px;height:148px;overflow:auto;font-size:12px;color:#94a3b8;white-space:pre-wrap;margin:0"></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- 映射规则 -->
+    <div class="panel" style="margin-top:20px">
+      <h2 data-i18n="sec_relay_rules">映射规则</h2>
+      <table>
+        <thead><tr>
+          <th data-i18n="col_relay_port">远端中继端口</th>
+          <th data-i18n="col_local_target">本地/内网目标</th>
+          <th data-i18n="col_inject_ip">真实访客 IP 注入</th>
+          <th></th>
+        </tr></thead>
+        <tbody id="relay-rules-list"></tbody>
+      </table>
+      <div class="row">
+        <input id="rm-r-pub" data-i18n-ph="ph_rm_r_pub" placeholder="远端端口" style="width:95px">
+        <input id="rm-r-host" value="127.0.0.1" data-i18n-ph="ph_rm_r_host" placeholder="目标主机" style="width:140px">
+        <input id="rm-r-port" data-i18n-ph="ph_rm_r_port" placeholder="目标端口" style="width:95px">
+        <select id="rm-r-inject">
+          <option value="none" data-i18n="inj_none">不注入</option>
+          <option value="http" data-i18n="inj_http">HTTP 头 (X-Real-Ip/XFF)</option>
+          <option value="proxy_v2" data-i18n="inj_proxy_v2">PROXY Protocol v2</option>
+        </select>
+        <button onclick="addRelayRule()" data-i18n="add">添加</button>
+      </div>
+      <div class="muted" data-i18n="hint_relay_rules">将本地或内网目标端口映射到远端中继服务器；当对端为 PortFleet v2 服务端时，可按规则注入真实访客 IP 给内网服务。</div>
+    </div>
+  </div>
+
   <!-- ============ 用户管理 ============ -->
   <div id="view-users" class="tabview" style="display:none">
     <div class="grid">
@@ -345,9 +534,46 @@ const I18N = {
     'title': 'PortFleet Admin Console',
     'login_title': 'PortFleet Admin Login',
     'account': 'Account', 'password': 'Password', 'login': 'Sign in', 'logout': 'Sign out',
-    'tab_status': 'Status', 'tab_ports': 'Ports', 'tab_users': 'Users', 'tab_fw': 'Firewall',
+    'tab_status': 'Status', 'tab_ports': 'Ports', 'tab_relay': 'Port Mapping', 'tab_users': 'Users', 'tab_fw': 'Firewall',
     'sec_status': 'Runtime Status', 'sec_ports': 'Takeover Ports (Websites)', 'sec_users': 'Users',
     'sec_acl': 'User Port Access (ACL)', 'sec_pass': 'Change My Password', 'sec_adminport': 'Admin Port Settings',
+    'sec_relay_srv': 'Relay Server (Accept Remote Client Mappings)',
+    'sec_relay_clients': 'Relay Clients',
+    'sec_relay_ports': 'Relay Mapped Ports & Policies',
+    'sec_relay_cli': 'Mapping Client (Connect to Remote Relay Server)',
+    'sec_relay_rules': 'Mapping Rules',
+    'stat_relay_srv': 'Relay server', 'stat_relay_cli': 'Mapping client', 'stat_relay_clients': 'Relay clients online', 'stat_relay_streams': 'Active relay streams',
+    'rs_enable': 'Enable relay server', 'rs_ctrl_port': 'Control port', 'rs_ctrl_reach': 'Control reach mode',
+    'rs_def_reach': 'Default port reach mode', 'rs_tls': 'Control channel TLS', 'tls_auto': 'Auto self-signed', 'tls_file': 'Custom PEM files',
+    'ph_tls_cert': 'Certificate file path (PEM)', 'ph_tls_key': 'Private key file path (PEM)',
+    'ph_client_wl': 'Client IP allowlist (comma-separated, empty = allow all)', 'ph_client_bl': 'Client IP blocklist',
+    'ph_visitor_wl': 'Visitor IP allowlist (empty = allow all)', 'ph_visitor_bl': 'Visitor IP blocklist',
+    'ph_trusted_proxies': 'Trusted proxy IPs (loopback 127.0.0.1,::1 trusted by default)',
+    'hint_relay_srv': 'Compatible with standard v1 mapping clients. Both the control port and every mapped port follow the global firewall and Local/LAN/Internet reach modes. Hot-reloads within 1-3 seconds.',
+    'col_client_id': 'Client ID', 'col_allowed_ports': 'Allowed port range', 'col_client_status': 'Status', 'col_streams': 'Streams',
+    'ph_client_id': 'Client ID', 'ph_client_tok_opt': 'Token (leave empty to generate)', 'ph_allowed_ports': 'Allowed ports (default 1000-65535)',
+    'hint_relay_clients': 'Tokens are stored only as PBKDF2 hashes (never plaintext). Generated or reset tokens are shown once - save them in the client.',
+    'no_relay_clients': 'No relay clients yet', 'no_relay_ports': 'No relay mapped ports yet (connect a client first)',
+    'no_relay_rules': 'No mapping rules yet',
+    'col_relay_port': 'Relay port', 'col_mode': 'Forwarding mode', 'col_reach': 'Reach mode', 'col_local_target': 'Local/LAN target', 'col_inject_ip': 'Visitor IP injection',
+    'relay_proto_tcp': 'Raw TCP relay', 'relay_proto_web': 'Web sign-in gate', 'rp_enable': 'Enable port',
+    'hint_relay_ports': 'Raw TCP relay works for SSH/RDP/MySQL/any TCP. Web sign-in gate routes HTTP/HTTPS through PortFleet login and makes the port available under Ports -> User ACL.',
+    'edit_policy': 'Edit policy', 'clear_policy': 'Clear policy', 'reset_token': 'Reset token', 'disconnect': 'Disconnect', 'disable': 'Disable', 'enable': 'Enable',
+    'rm_enable': 'Enable mapping client', 'ph_rm_host': 'Server host (IP or domain)', 'ph_rm_port': 'Port', 'ph_rm_id': 'Client ID', 'ph_rm_token': 'Token (leave empty to keep)',
+    'rm_tls_insecure': 'Skip cert verify', 'ph_rm_ca': 'CA cert path (optional)', 'rm_reconnect': 'Reconnect now', 'rm_logs_title': 'Runtime log',
+    'ph_rm_r_pub': 'Remote port', 'ph_rm_r_host': 'Target host', 'ph_rm_r_port': 'Target port',
+    'inj_none': 'None', 'inj_http': 'HTTP headers (X-Real-Ip/XFF)', 'inj_proxy_v2': 'PROXY Protocol v2',
+    'hint_relay_rules': 'Maps a local or LAN service port onto the remote relay server. When connected to a PortFleet v2 server, real visitor IP can be injected into the upstream service.',
+    'rs_running_info': 'Control port {p} ({m}, TLS={tls}) · Online clients: {c} · Total streams: {s}',
+    'rm_status_info': 'State: {s} · Peer: {p} · Streams: {n}{e}',
+    'st_disabled': 'Disabled', 'st_disconnected': 'Disconnected', 'st_connecting': 'Connecting', 'st_connected': 'Connected', 'st_reconnecting': 'Reconnecting', 'st_busy': 'Busy (backing off)', 'st_denied': 'Auth denied',
+    'st_online': 'Online', 'st_offline': 'Offline', 'st_stopped': 'Stopped',
+    'relay_badge': '[Relay]', 'token_created_prompt': 'Save this client token now (shown once):',
+    'toast_relay_saved': 'Saved and applied', 'toast_relay_client_added': 'Relay client added', 'toast_relay_token_reset': 'Token reset',
+    'toast_relay_port_saved': 'Relay port policy saved', 'toast_relay_rule_added': 'Mapping rule added', 'toast_relay_rule_del': 'Mapping rule deleted',
+    'toast_relay_reconnecting': 'Reconnecting...', 'toast_relay_kicked': 'Relay client disconnected',
+    'confirm_del_relay_client': 'Delete relay client %s?',
+    'confirm_del_relay_rule': 'Delete mapping rule for remote port %s?',
     'sec_auth_rot': 'Auth Port Rotation Period', 'sec_auth_sess': 'Session Validity',
     'chart_uv': 'Online Visitors', 'chart_hits': 'Traffic', 'ax_uv': 'Visitors (people)', 'ax_hits': 'Requests',
     'pr_today': 'Today', 'pr_yesterday': 'Yesterday', 'pr_7': 'Last 7 days', 'pr_30': 'Last 30 days', 'pr_90': 'Last 90 days',
@@ -406,9 +632,46 @@ const I18N = {
     'title': 'PortFleet 管理后台',
     'login_title': 'PortFleet 管理登录',
     'account': '账号', 'password': '密码', 'login': '登录', 'logout': '退出',
-    'tab_status': '运行状态', 'tab_ports': '端口管理', 'tab_users': '用户管理', 'tab_fw': '防火墙管理',
+    'tab_status': '运行状态', 'tab_ports': '端口管理', 'tab_relay': '端口映射', 'tab_users': '用户管理', 'tab_fw': '防火墙管理',
     'sec_status': '运行状态', 'sec_ports': '接管端口（网站）', 'sec_users': '用户管理',
     'sec_acl': '用户可访问端口（ACL）', 'sec_pass': '修改我的密码', 'sec_adminport': '管理端口设置',
+    'sec_relay_srv': '中继服务端（接收内网客户端映射）',
+    'sec_relay_clients': '中继客户端管理',
+    'sec_relay_ports': '中继端口与访问策略',
+    'sec_relay_cli': '映射客户端（本机连到远端中继服务器）',
+    'sec_relay_rules': '映射规则',
+    'stat_relay_srv': '中继服务端', 'stat_relay_cli': '映射客户端', 'stat_relay_clients': '在线中继客户端', 'stat_relay_streams': '活跃中继流',
+    'rs_enable': '启用中继服务端', 'rs_ctrl_port': '控制端口', 'rs_ctrl_reach': '控制口模式',
+    'rs_def_reach': '映射口默认模式', 'rs_tls': '控制通道 TLS', 'tls_auto': '自动生成自签', 'tls_file': '自定义证书',
+    'ph_tls_cert': '证书文件路径 (PEM)', 'ph_tls_key': '私钥文件路径 (PEM)',
+    'ph_client_wl': '客户端 IP 白名单（逗号分隔，空=全放行）', 'ph_client_bl': '客户端 IP 黑名单',
+    'ph_visitor_wl': '访客 IP 白名单（空=全放行）', 'ph_visitor_bl': '访客 IP 黑名单',
+    'ph_trusted_proxies': '可信代理 IP（默认信任 127.0.0.1,::1）',
+    'hint_relay_srv': '兼容标准 v1 映射客户端直连。控制口和每个中继端口均受全局防火墙与本地/局域网/互联网模式控制；约 1-3 秒热生效。',
+    'col_client_id': '客户端 ID', 'col_allowed_ports': '允许端口范围', 'col_client_status': '状态', 'col_streams': '活跃流',
+    'ph_client_id': '客户端 ID', 'ph_client_tok_opt': 'Token（留空自动生成）', 'ph_allowed_ports': '允许端口范围 (默认 1000-65535)',
+    'hint_relay_clients': 'Token 仅以 PBKDF2 哈希入库（零明文落盘）；自动生成或重置时仅展示一次，请妥善保存到客户端。',
+    'no_relay_clients': '暂无中继客户端', 'no_relay_ports': '暂无中继映射端口（请先添加客户端并连接）',
+    'no_relay_rules': '暂无映射规则',
+    'col_relay_port': '中继端口', 'col_mode': '转发模式', 'col_reach': '访问模式', 'col_local_target': '本地/内网目标', 'col_inject_ip': '真实访客 IP 注入',
+    'relay_proto_tcp': '纯 TCP 透传', 'relay_proto_web': 'Web 登录认证', 'rp_enable': '启用端口',
+    'hint_relay_ports': '纯 TCP 透传适用于 SSH/RDP/数据库/任意 TCP；Web 登录认证适用于 HTTP/HTTPS 穿透，启用后将自动接入 PortFleet 统一登录门与「端口管理 → 用户 ACL」。',
+    'edit_policy': '编辑策略', 'clear_policy': '清除策略', 'reset_token': '重置 Token', 'disconnect': '断开', 'disable': '停用', 'enable': '启用',
+    'rm_enable': '启用映射客户端', 'ph_rm_host': '服务端地址 (IP 或域名)', 'ph_rm_port': '端口', 'ph_rm_id': '客户端 ID', 'ph_rm_token': 'Token（留空保持原值）',
+    'rm_tls_insecure': '跳过证书校验', 'ph_rm_ca': 'CA 证书路径（可选）', 'rm_reconnect': '立即重连', 'rm_logs_title': '运行日志',
+    'ph_rm_r_pub': '远端端口', 'ph_rm_r_host': '目标主机', 'ph_rm_r_port': '目标端口',
+    'inj_none': '不注入', 'inj_http': 'HTTP 头 (X-Real-Ip/XFF)', 'inj_proxy_v2': 'PROXY Protocol v2',
+    'hint_relay_rules': '将本地或内网目标端口映射到远端中继服务器；当对端为 PortFleet v2 服务端时，可按规则注入真实访客 IP 给内网服务。',
+    'rs_running_info': '控制端口 {p}（{m}，TLS={tls}）· 在线客户端：{c} · 累计转发流：{s}',
+    'rm_status_info': '状态：{s} · 对端：{p} · 活跃流：{n}{e}',
+    'st_disabled': '未启用', 'st_disconnected': '未连接', 'st_connecting': '连接中', 'st_connected': '已连接', 'st_reconnecting': '重连中', 'st_busy': '会话占用退避中', 'st_denied': '认证被拒',
+    'st_online': '在线', 'st_offline': '离线', 'st_stopped': '未运行',
+    'relay_badge': '[中继]', 'token_created_prompt': '请立即保存此客户端 Token（仅展示一次）：',
+    'toast_relay_saved': '已保存并热生效', 'toast_relay_client_added': '中继客户端已添加', 'toast_relay_token_reset': 'Token 已重置',
+    'toast_relay_port_saved': '中继端口策略已保存', 'toast_relay_rule_added': '映射规则已添加', 'toast_relay_rule_del': '映射规则已删除',
+    'toast_relay_reconnecting': '正在重连…', 'toast_relay_kicked': '已断开中继客户端',
+    'confirm_del_relay_client': '确认删除中继客户端 %s？',
+    'confirm_del_relay_rule': '确认删除远端端口 %s 的映射规则？',
     'sec_auth_rot': '认证端口轮换周期', 'sec_auth_sess': '认证有效时长',
     'chart_uv': '在线访客曲线图', 'chart_hits': '访问量曲线图', 'ax_uv': '在线人数（人）', 'ax_hits': '访问量（次）',
     'pr_today': '今天', 'pr_yesterday': '昨天', 'pr_7': '近7日', 'pr_30': '近30日', 'pr_90': '近90日',
@@ -486,6 +749,7 @@ function applyLang(lang) {
   ['uv', 'hits'].forEach(p => {
     const r = $('' + p + '-range'); if (r) r.textContent = dpText(p);
   });
+  if (window._lastState) renderRelayViews(window._lastState, false);
 }
 
 async function setLang(lang) {
@@ -518,9 +782,13 @@ function fmtLeft(s) {
   return h > 0 ? h + ':' + p(m) + ':' + p(sec) : p(m) + ':' + p(sec);
 }
 
+function esc(s) {
+  return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+}
+
 /* ===================== 页签 ===================== */
 function showTab(name) {
-  ['status', 'ports', 'users', 'fw'].forEach(n => {
+  ['status', 'ports', 'relay', 'users', 'fw'].forEach(n => {
     const v = $('view-' + n); if (v) v.style.display = n === name ? '' : 'none';
     const b = $('tab-' + n);
     if (b) { if (n === name) b.className = 'on'; else b.className = ''; }
@@ -926,25 +1194,39 @@ async function loadAll() {
     [t('stat_redirector'), s.redirector_running ? t('running') : (t('stopped') + (s.redirector_detail ? ' (' + s.redirector_detail + ')' : ''))]
   ].map(card).join('');
 
+  const rsSt = s.relay_server_status || {};
+  const rcSt = s.relay_client_status || {};
+  const rsCfg = s.relay_server_cfg || {};
+  const rmStateKey = 'st_' + (rcSt.state || 'disabled');
+  $('stat3').innerHTML = [
+    [t('stat_relay_srv'), rsCfg.enabled ? (rsSt.running ? t('running') : (t('stopped') + (rsSt.error ? ' (' + esc(rsSt.error) + ')' : ''))) : t('st_disabled')],
+    [t('stat_relay_clients'), rsSt.online_count || 0],
+    [t('stat_relay_streams'), rsSt.total_streams || 0],
+    [t('stat_relay_cli'), t(rmStateKey)]
+  ].map(card).join('');
+
   $('ports-list').innerHTML = s.ports.map((p, i) => `
-    <tr><td>${p.name || '-'}</td><td>${p.listen}</td><td>${p.target || ('auto http://127.0.0.1:' + p.listen)}</td><td>${(p.scheme || 'http').toUpperCase()}</td>
+    <tr><td>${esc(p.name || '-')}</td><td>${p.listen}</td><td>${esc(p.target || ('auto http://127.0.0.1:' + p.listen))}</td><td>${esc((p.scheme || 'http').toUpperCase())}</td>
     <td class="muted">${policyText(p)}</td>
     <td><span class="del" onclick="delPort(${i})">${t('del')}</span></td></tr>`).join('') ||
     `<tr><td colspan="6" style="color:#64748b">${t('no_ports')}</td></tr>`;
 
   $('users-list').innerHTML = s.users.map(u => `
-    <tr><td>${u.username}${u.online ? ' <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#22c55e;vertical-align:1px"></span>' : ' <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#ef4444;vertical-align:1px"></span>'}</td><td>${u.is_admin ? t('role_admin') : t('role_user')}</td>
-    <td>${u.username === s.username ? '' : `<span class="del" onclick="resetPass('${u.username}')">${t('reset_pass')}</span><span class="del" onclick="delUser('${u.username}')">${t('del')}</span>${u.online ? `<span class="del" onclick="kickUser('${u.username}')">${t('kick')}</span>` : ''}`}</td></tr>`).join('');
+    <tr><td>${esc(u.username)}${u.online ? ' <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#22c55e;vertical-align:1px"></span>' : ' <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#ef4444;vertical-align:1px"></span>'}</td><td>${u.is_admin ? t('role_admin') : t('role_user')}</td>
+    <td>${u.username === s.username ? '' : `<span class="del" onclick="resetPass('${esc(u.username)}')">${t('reset_pass')}</span><span class="del" onclick="delUser('${esc(u.username)}')">${t('del')}</span>${u.online ? `<span class="del" onclick="kickUser('${esc(u.username)}')">${t('kick')}</span>` : ''}`}</td></tr>`).join('');
 
   const sel = $('acl-user');
   const aclUsers = s.users.filter(u => !u.is_admin);
-  sel.innerHTML = aclUsers.map(u => `<option value="${u.username}">${u.username}</option>`).join('') || `<option value="">${t('no_users')}</option>`;
+  sel.innerHTML = aclUsers.map(u => `<option value="${esc(u.username)}">${esc(u.username)}</option>`).join('') || `<option value="">${t('no_users')}</option>`;
   sel.disabled = !aclUsers.length;
   const _am = document.querySelector('input[name="admin-mode"][value="' + (s.admin_mode || 'local') + '"]');
   if (_am) _am.checked = true;
   window._ports = s.ports;
+  window._acl_ports = s.acl_ports || s.ports || [];
   window._acl = s.acl || {};
+  window._lastState = s;
   renderAcl();
+  renderRelayViews(s);
   tickCountdown();
   // 曲线图：初始化日期选段并拉数
   ['uv', 'hits'].forEach(p => {
@@ -964,8 +1246,9 @@ function renderAcl() {
     return;
   }
   $('acl-save').disabled = false;
-  $('acl-ports').innerHTML = (window._ports || []).map(p =>
-    `<label><input type="checkbox" data-listen="${p.listen}" ${allowed.includes(p.listen) ? 'checked' : ''}> ${p.name || p.listen}（${p.listen}）</label>`
+  const list = window._acl_ports || [];
+  $('acl-ports').innerHTML = list.map(p =>
+    `<label><input type="checkbox" data-listen="${p.listen}" ${allowed.includes(p.listen) ? 'checked' : ''}> ${esc(p.name || p.listen)}（${p.listen}）${p.relay ? ' <span style="color:#38bdf8">' + t('relay_badge') + '</span>' : ''}</label>`
   ).join('') || `<span class="muted">${t('no_acl')}</span>`;
 }
 
@@ -1139,9 +1422,323 @@ function fwSetMode() {
   fwSave(t('toast_saved'));
 }
 
+/* ===================== 端口映射（中继服务端 + 映射客户端） ===================== */
+let _rsInited = false;
+let _rmInited = false;
+let _relayPortsCache = [];
+let _relayClientsCache = [];
+let _relayRulesCache = [];
+
+function reachLabel(m) {
+  if (m === 'intranet' || m === 'local') return t('mode_intranet');
+  if (m === 'lan') return t('mode_lan');
+  return t('mode_internet');
+}
+
+function injLabel(m) {
+  if (m === 'http') return t('inj_http');
+  if (m === 'proxy_v2') return t('inj_proxy_v2');
+  return t('inj_none');
+}
+
+function rsTlsToggle() {
+  const en = $('rs-tls').checked;
+  $('rs-tls-mode').disabled = !en;
+  $('rs-tls-files').style.display = (en && $('rs-tls-mode').value === 'file') ? 'flex' : 'none';
+}
+
+function stLabel(st) {
+  const k = 'st_' + (st || 'disabled');
+  const v = t(k);
+  return v === k ? String(st || '-') : v;
+}
+
+function renderRelayViews(s, forceForm) {
+  const rsCfg = s.relay_server_cfg || {};
+  const rsSt = s.relay_server_status || {};
+  const rcCfg = s.relay_client_cfg || {};
+  const rcSt = s.relay_client_status || {};
+  const clients = s.relay_clients || [];
+  const rports = s.relay_ports || [];
+  const rules = (rcCfg.rules || []);
+  _relayPortsCache = rports;
+  _relayClientsCache = clients;
+  _relayRulesCache = rules;
+
+  const activeId = document.activeElement ? document.activeElement.id : '';
+  const rsIds = ['rs-control-port', 'rs-c-wl', 'rs-c-bl', 'rs-v-wl', 'rs-v-bl', 'rs-trusted', 'rs-tls-cert', 'rs-tls-key'];
+  const rmIds = ['rm-host', 'rm-port', 'rm-id', 'rm-token', 'rm-ca'];
+  const rsEditing = rsIds.includes(activeId);
+  const rmEditing = rmIds.includes(activeId);
+
+  if (forceForm || !_rsInited) {
+    $('rs-enabled').checked = !!rsCfg.enabled;
+    $('rs-control-port').value = rsCfg.control_port || 8024;
+    $('rs-reach-mode').value = rsCfg.reach_mode || 'internet';
+    $('rs-def-reach').value = rsCfg.default_port_reach_mode || 'internet';
+    $('rs-tls').checked = !!rsCfg.tls_enabled;
+    $('rs-tls-mode').value = rsCfg.tls_cert_mode || 'auto';
+    $('rs-tls-cert').value = rsCfg.tls_certfile || '';
+    $('rs-tls-key').value = rsCfg.tls_keyfile || '';
+    $('rs-c-wl').value = rsCfg.client_ip_whitelist || '';
+    $('rs-c-bl').value = rsCfg.client_ip_blacklist || '';
+    $('rs-v-wl').value = rsCfg.visitor_ip_whitelist || '';
+    $('rs-v-bl').value = rsCfg.visitor_ip_blacklist || '';
+    $('rs-trusted').value = rsCfg.trusted_proxies || '';
+    _rsInited = true;
+  }
+  rsTlsToggle();
+
+  const rsErr = rsSt.error ? ' · ' + esc(rsSt.error) : '';
+  $('rs-status-line').innerHTML =
+    '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + (rsSt.running ? '#22c55e' : '#64748b') + ';margin-right:6px"></span>' +
+    esc(rsCfg.enabled
+      ? t('rs_running_info', {
+          p: rsCfg.control_port || 8024,
+          m: reachLabel(rsCfg.reach_mode || 'internet'),
+          tls: rsCfg.tls_enabled ? 'ON' : 'OFF',
+          c: rsSt.online_count || 0,
+          s: rsSt.total_streams || 0
+        }) + rsErr
+      : t('st_disabled') + rsErr);
+
+  $('relay-clients-list').innerHTML = clients.map((c, i) => {
+    const dot = c.online ? '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#22c55e;margin-right:6px"></span>'
+                         : '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#ef4444;margin-right:6px"></span>';
+    const stTxt = !c.enabled ? t('disable') : (c.online ? (t('st_online') + (c.ip ? ' (' + esc(c.ip) + ')' : '')) : t('st_offline'));
+    const btns =
+      `<span class="del" style="color:#38bdf8" onclick="resetRelayClientToken(${i})">${t('reset_token')}</span>` +
+      `<span class="del" style="color:#38bdf8" onclick="toggleRelayClient(${i})">${c.enabled ? t('disable') : t('enable')}</span>` +
+      (c.online ? `<span class="del" style="color:#fbbf24" onclick="kickRelayClient(${i})">${t('disconnect')}</span>` : '') +
+      `<span class="del" onclick="delRelayClient(${i})">${t('del')}</span>`;
+    return `<tr><td>${esc(c.client_id)}</td><td>${esc(c.allowed_ports || '1000-65535')}</td><td>${dot}${stTxt}</td><td>${c.active_streams || 0}</td><td>${btns}</td></tr>`;
+  }).join('') || `<tr><td colspan="5" style="color:#64748b">${t('no_relay_clients')}</td></tr>`;
+
+  $('relay-ports-list').innerHTML = rports.map((p, i) => {
+    const modeTxt = (p.proto === 'web_auth')
+      ? (t('relay_proto_web') + ' · ' + esc((p.scheme || 'http').toUpperCase()) + ' · ' + (p.auth === 'off' ? t('auth_off') : t('auth_required')))
+      : t('relay_proto_tcp');
+    const stDot = p.online ? '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#22c55e;margin-right:5px"></span>'
+                           : '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#64748b;margin-right:5px"></span>';
+    const tgt = p.target_host ? esc(p.target_host + ':' + p.target_port) : '-';
+    const errTag = p.error ? ' <span style="color:#f87171">(' + esc(p.error) + ')</span>' : '';
+    return `<tr><td>${esc(p.client_id)}</td><td>${stDot}${p.public_port}${p.name ? ' (' + esc(p.name) + ')' : ''}${errTag}</td><td>${tgt}</td><td>${modeTxt}</td><td>${reachLabel(p.reach_mode)}</td><td>${p.active_streams || 0}</td>` +
+      `<td><span class="del" style="color:#38bdf8;margin-left:0" onclick="openRelayPortEditor(${i})">${t('edit_policy')}</span></td></tr>`;
+  }).join('') || `<tr><td colspan="7" style="color:#64748b">${t('no_relay_ports')}</td></tr>`;
+
+  if (forceForm || (!_rmInited && !rmEditing)) {
+    $('rm-enabled').checked = !!rcCfg.enabled;
+    $('rm-host').value = rcCfg.server_host || '';
+    $('rm-port').value = rcCfg.server_port || 8024;
+    $('rm-id').value = rcCfg.client_id || '';
+    $('rm-token').value = '';
+    $('rm-token').placeholder = rcCfg.token_set ? '•••••• (' + (LANG === 'zh' ? '已设置，留空保持' : 'saved, leave blank to keep') + ')' : t('ph_rm_token');
+    $('rm-tls').checked = !!rcCfg.tls_enabled;
+    $('rm-insecure').checked = !!rcCfg.tls_insecure_skip_verify;
+    $('rm-ca').value = rcCfg.tls_ca_file || '';
+    _rmInited = true;
+  } else if (!rmEditing && rcCfg.token_set) {
+    $('rm-token').placeholder = '•••••• (' + (LANG === 'zh' ? '已设置，留空保持' : 'saved, leave blank to keep') + ')';
+  }
+
+  const rmErr = rcSt.last_error ? ' · ' + esc(rcSt.last_error) : '';
+  const rmDotColor = rcSt.state === 'connected' ? '#22c55e' : (rcSt.state === 'connecting' || rcSt.state === 'reconnecting' || rcSt.state === 'busy' ? '#fbbf24' : (rcSt.state === 'denied' ? '#ef4444' : '#64748b'));
+  $('rm-status-line').innerHTML =
+    '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + rmDotColor + ';margin-right:6px"></span>' +
+    esc(t('rm_status_info', {
+      s: stLabel(rcSt.state),
+      p: rcSt.peer || '-',
+      n: rcSt.active_streams || 0,
+      e: rcSt.last_error ? ' · ' + rcSt.last_error : ''
+    }));
+
+  const logs = rcSt.logs || [];
+  $('rm-logs').textContent = logs.length ? logs.join('\n') : '-';
+  $('rm-logs').scrollTop = $('rm-logs').scrollHeight;
+
+  $('relay-rules-list').innerHTML = rules.map((r, i) => {
+    return `<tr><td>${r.public_port}</td><td>${esc(r.target_host)}:${r.target_port}</td><td>${injLabel(r.inject_ip)}</td>` +
+      `<td><span class="del" style="margin-left:0" onclick="delRelayRule(${i})">${t('del')}</span></td></tr>`;
+  }).join('') || `<tr><td colspan="4" style="color:#64748b">${t('no_relay_rules')}</td></tr>`;
+}
+
+async function saveRelayServer() {
+  const body = {
+    action: 'save',
+    enabled: $('rs-enabled').checked,
+    control_port: parseInt($('rs-control-port').value),
+    reach_mode: $('rs-reach-mode').value,
+    default_port_reach_mode: $('rs-def-reach').value,
+    tls_enabled: $('rs-tls').checked,
+    tls_cert_mode: $('rs-tls-mode').value,
+    tls_certfile: $('rs-tls-cert').value.trim(),
+    tls_keyfile: $('rs-tls-key').value.trim(),
+    client_ip_whitelist: $('rs-c-wl').value.trim(),
+    client_ip_blacklist: $('rs-c-bl').value.trim(),
+    visitor_ip_whitelist: $('rs-v-wl').value.trim(),
+    visitor_ip_blacklist: $('rs-v-bl').value.trim(),
+    trusted_proxies: $('rs-trusted').value.trim()
+  };
+  const r = await api('/api/admin/relay-server', body);
+  toast(r.ok ? t('toast_relay_saved') : (r.error || t('toast_save_fail')), !r.ok);
+  if (r.ok) loadAll();
+}
+
+async function addRelayClient() {
+  const body = {
+    action: 'add',
+    client_id: $('rc-new-id').value.trim(),
+    token: $('rc-new-tok').value.trim(),
+    allowed_ports: $('rc-new-ports').value.trim() || '1000-65535'
+  };
+  const r = await api('/api/admin/relay-clients', body);
+  if (r.ok) {
+    $('rc-new-id').value = '';
+    $('rc-new-tok').value = '';
+    $('rc-new-ports').value = '';
+    toast(t('toast_relay_client_added'));
+    if (r.token) alert(t('token_created_prompt') + '\n\n' + body.client_id + ' / ' + r.token);
+    loadAll();
+  } else toast(r.error || t('toast_add_fail'), true);
+}
+
+async function resetRelayClientToken(i) {
+  const c = _relayClientsCache[i];
+  if (!c) return;
+  const r = await api('/api/admin/relay-clients', {action: 'reset_token', client_id: c.client_id});
+  if (r.ok) {
+    toast(t('toast_relay_token_reset'));
+    if (r.token) alert(t('token_created_prompt') + '\n\n' + c.client_id + ' / ' + r.token);
+    loadAll();
+  } else toast(r.error || t('toast_modify_fail'), true);
+}
+
+async function toggleRelayClient(i) {
+  const c = _relayClientsCache[i];
+  if (!c) return;
+  const r = await api('/api/admin/relay-clients', {action: 'toggle', client_id: c.client_id});
+  if (r.ok) { toast(t('toast_saved')); loadAll(); } else toast(r.error || t('toast_save_fail'), true);
+}
+
+async function kickRelayClient(i) {
+  const c = _relayClientsCache[i];
+  if (!c) return;
+  const r = await api('/api/admin/relay-server', {action: 'kick', client_id: c.client_id});
+  if (r.ok) { toast(t('toast_relay_kicked')); loadAll(); } else toast(r.error || t('toast_save_fail'), true);
+}
+
+function delRelayClient(i) {
+  const c = _relayClientsCache[i];
+  if (!c) return;
+  if (!confirm(t('confirm_del_relay_client').replace('%s', c.client_id))) return;
+  askAdminPw(async (pw) => {
+    const r = await api('/api/admin/relay-clients', {action: 'del', client_id: c.client_id, pw: pw});
+    if (r.ok) { toast(t('toast_deleted')); loadAll(); } else toast(r.error || t('toast_del_fail'), true);
+  });
+}
+
+function openRelayPortEditor(i) {
+  const p = _relayPortsCache[i];
+  if (!p) return;
+  $('rp-key').value = p.key;
+  $('rp-editor-title').textContent = p.client_id + ':' + p.public_port + (p.target_host ? ' -> ' + p.target_host + ':' + p.target_port : '');
+  $('rp-name').value = p.name || '';
+  $('rp-proto').value = p.proto || 'tcp';
+  $('rp-scheme').value = p.scheme || 'http';
+  $('rp-auth').value = p.auth || 'required';
+  $('rp-reach').value = p.reach_mode || 'internet';
+  $('rp-enabled').checked = p.enabled !== false;
+  $('rp-v-wl').value = p.visitor_whitelist || '';
+  $('rp-v-bl').value = p.visitor_blacklist || '';
+  $('rp-editor').style.display = 'block';
+}
+
+function closeRelayPortEditor() {
+  $('rp-editor').style.display = 'none';
+}
+
+async function saveRelayPortPolicy() {
+  const key = $('rp-key').value;
+  if (!key) return;
+  const idx = key.lastIndexOf(':');
+  const client_id = key.slice(0, idx);
+  const public_port = parseInt(key.slice(idx + 1));
+  const body = {
+    client_id: client_id,
+    public_port: public_port,
+    name: $('rp-name').value.trim(),
+    proto: $('rp-proto').value,
+    scheme: $('rp-scheme').value,
+    auth: $('rp-auth').value,
+    reach_mode: $('rp-reach').value,
+    enabled: $('rp-enabled').checked,
+    visitor_whitelist: $('rp-v-wl').value.trim(),
+    visitor_blacklist: $('rp-v-bl').value.trim()
+  };
+  const r = await api('/api/admin/relay-port-policy', body);
+  if (r.ok) {
+    toast(t('toast_relay_port_saved'));
+    closeRelayPortEditor();
+    loadAll();
+  } else toast(r.error || t('toast_save_fail'), true);
+}
+
+async function saveRelayClientCfg() {
+  const body = {
+    action: 'save',
+    enabled: $('rm-enabled').checked,
+    server_host: $('rm-host').value.trim(),
+    server_port: parseInt($('rm-port').value) || 8024,
+    client_id: $('rm-id').value.trim(),
+    tls_enabled: $('rm-tls').checked,
+    tls_insecure_skip_verify: $('rm-insecure').checked,
+    tls_ca_file: $('rm-ca').value.trim()
+  };
+  const tok = $('rm-token').value.trim();
+  if (tok) body.token = tok;
+  const r = await api('/api/admin/relay-client', body);
+  if (r.ok) {
+    $('rm-token').value = '';
+    toast(t('toast_relay_saved'));
+    loadAll();
+  } else toast(r.error || t('toast_save_fail'), true);
+}
+
+async function reconnectRelayClient() {
+  const r = await api('/api/admin/relay-client', {action: 'reconnect'});
+  toast(r.ok ? t('toast_relay_reconnecting') : (r.error || t('toast_save_fail')), !r.ok);
+  if (r.ok) setTimeout(loadAll, 1200);
+}
+
+async function addRelayRule() {
+  const body = {
+    action: 'rule_add',
+    public_port: parseInt($('rm-r-pub').value),
+    target_host: $('rm-r-host').value.trim() || '127.0.0.1',
+    target_port: parseInt($('rm-r-port').value),
+    inject_ip: $('rm-r-inject').value
+  };
+  const r = await api('/api/admin/relay-client', body);
+  if (r.ok) {
+    $('rm-r-pub').value = '';
+    $('rm-r-port').value = '';
+    toast(t('toast_relay_rule_added'));
+    loadAll();
+  } else toast(r.error || t('toast_add_fail'), true);
+}
+
+async function delRelayRule(i) {
+  const r0 = _relayRulesCache[i];
+  if (!r0) return;
+  if (!confirm(t('confirm_del_relay_rule').replace('%s', String(r0.public_port)))) return;
+  const r = await api('/api/admin/relay-client', {action: 'rule_del', public_port: r0.public_port});
+  if (r.ok) { toast(t('toast_relay_rule_del')); loadAll(); } else toast(r.error || t('toast_del_fail'), true);
+}
+
 applyLang(LANG);
 loadAll();
 setInterval(loadAll, 60000);
+setInterval(() => { if (window._tab === 'relay') loadAll(); }, 15000);
 
 let _pwCb = null;
 function askAdminPw(cb) {

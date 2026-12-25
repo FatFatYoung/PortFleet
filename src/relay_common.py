@@ -1,0 +1,403 @@
+# -*- coding: utf-8 -*-
+"""PortFleet relay_common.py - shared tunnel protocol, TLS, PROXY Protocol, and IP-injection helpers.
+
+Wire format (compatible with standard v1 port-mapping protocol):
+  [stream_id: uint32 BE][data_len: uint32 BE][payload: bytes]
+  - stream_id == 0: control frame (empty = heartbeat ping; JSON = control command)
+  - stream_id >  0: multiplexed TCP stream (first frame = target address; empty payload = EOF)
+
+Protocol v2 extension (negotiated via sync message `"proto_ver": 2`):
+  - When negotiated, stream opening frame appends `\t<visitor_ip>\t<visitor_port>` so the
+    client can inject the real visitor IP into the upstream connection.
+  - Legacy v1 clients/servers ignore extra JSON keys and keep full compatibility.
+"""
+import ipaddress
+import json
+import logging
+import os
+import secrets
+import socket
+import ssl
+import struct
+import sys
+import time
+
+_SRC_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+import policy
+
+HEADER_FORMAT = '!II'
+HEADER_SIZE = struct.calcsize(HEADER_FORMAT)
+MAX_PACKET_SIZE = 1024 * 1024
+STREAM_QUEUE_MAXSIZE = 64
+
+PROXY_V1_PREFIX = b'PROXY '
+PROXY_V2_SIG = b'\r\n\r\n\x00\r\nQUIT\n'
+PROXY_V1_MAX_LEN = 107
+PROXY_V2_MAX_ADDR_LEN = 4096
+
+_HTTP_METHODS = (
+    b'GET ', b'POST ', b'PUT ', b'DELETE ', b'HEAD ', b'OPTIONS ',
+    b'PATCH ', b'CONNECT ', b'TRACE ', b'PROPFIND ', b'MKCOL ',
+)
+_STRIP_HTTP_IP_HEADERS = (
+    b'x-real-ip:',
+    b'cf-connecting-ip:',
+    b'true-client-ip:',
+    b'x-forwarded-for:',
+    b'forwarded:',
+)
+
+if getattr(sys, 'frozen', False):
+    APP_DIR = os.environ.get('PF_APP_DIR') or os.path.dirname(sys.executable)
+    SRC_DIR = os.path.join(APP_DIR, 'src')
+else:
+    SRC_DIR = os.environ.get('PF_APP_DIR') or _SRC_DIR
+    APP_DIR = os.path.dirname(SRC_DIR)
+if os.environ.get('PF_APP_DIR'):
+    SRC_DIR = os.path.join(os.environ['PF_APP_DIR'], 'src')
+    APP_DIR = os.environ['PF_APP_DIR']
+
+CONFIG_PATH = os.path.join(SRC_DIR, 'config.json')
+DB_PATH = os.path.join(SRC_DIR, 'gateway.db')
+CMD_PATH = os.path.join(SRC_DIR, 'relay_cmd.json')
+RELAY_SERVER_STATUS_PATH = os.path.join(SRC_DIR, 'relay_server_status.json')
+RELAY_CLIENT_STATUS_PATH = os.path.join(SRC_DIR, 'relay_client_status.json')
+CERTS_DIR = os.path.join(SRC_DIR, 'certs')
+LOG_DIR = os.path.join(APP_DIR, 'logs')
+
+
+def ensure_sys_path():
+    if SRC_DIR not in sys.path:
+        sys.path.insert(0, SRC_DIR)
+    if _SRC_DIR not in sys.path:
+        sys.path.insert(0, _SRC_DIR)
+
+
+def log_line(tag, msg):
+    """Append a timestamped line to logs/<tag>.log without throwing."""
+    try:
+        line = '%s [%s] %s\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), tag, msg)
+        os.makedirs(LOG_DIR, exist_ok=True)
+        with open(os.path.join(LOG_DIR, tag + '.log'), 'a', encoding='utf-8', errors='replace') as f:
+            f.write(line)
+    except Exception:
+        pass
+
+
+def load_json(path, default=None):
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def save_json_atomic(path, obj):
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(obj, f, ensure_ascii=False)
+        os.replace(tmp, path)
+        return True
+    except Exception:
+        return False
+
+
+def load_config():
+    cfg = load_json(CONFIG_PATH, {})
+    return cfg if isinstance(cfg, dict) else {}
+
+
+def config_mtime():
+    try:
+        return os.stat(CONFIG_PATH).st_mtime
+    except OSError:
+        return 0.0
+
+
+def consume_cmd(target, last_seq):
+    """Read relay_cmd.json; return (cmd_dict_or_None, new_last_seq)."""
+    data = load_json(CMD_PATH, None)
+    if not isinstance(data, dict):
+        return None, last_seq
+    seq = data.get('seq', 0)
+    try:
+        seq = int(seq)
+    except (TypeError, ValueError):
+        return None, last_seq
+    if seq <= last_seq:
+        return None, last_seq
+    tgt = str(data.get('target') or '').strip().lower()
+    if tgt in ('', 'all', target):
+        return data, seq
+    return None, last_seq
+
+
+# ---------------- PBKDF2 token hashing (compatible with standard v1) ----------------
+
+def hash_token(secret, salt_b64=None):
+    if salt_b64:
+        salt = __import__('base64').b64decode(salt_b64)
+    else:
+        import base64
+        salt = secrets.token_bytes(32)
+    import base64
+    dk = __import__('hashlib').pbkdf2_hmac('sha256', str(secret).encode('utf-8'), salt, 100000)
+    return base64.b64encode(salt).decode('ascii'), base64.b64encode(dk).decode('ascii')
+
+
+def verify_token(secret, salt_b64, hash_b64):
+    import base64, hashlib
+    try:
+        salt = base64.b64decode(salt_b64)
+        expected = base64.b64decode(hash_b64)
+        actual = hashlib.pbkdf2_hmac('sha256', str(secret).encode('utf-8'), salt, 100000)
+        return secrets.compare_digest(actual, expected)
+    except Exception:
+        return False
+
+
+# ---------------- Tunnel framing ----------------
+
+def encode_packet(stream_id, data):
+    return struct.pack(HEADER_FORMAT, int(stream_id), len(data)) + data
+
+
+def decode_packet(buf, max_len=MAX_PACKET_SIZE):
+    if len(buf) < HEADER_SIZE:
+        return None, None, buf
+    stream_id, data_len = struct.unpack(HEADER_FORMAT, buf[:HEADER_SIZE])
+    if data_len > max_len:
+        raise ValueError('packet too large: %d bytes (limit %d)' % (data_len, max_len))
+    if len(buf) < HEADER_SIZE + data_len:
+        return None, None, buf
+    payload = buf[HEADER_SIZE:HEADER_SIZE + data_len]
+    return stream_id, payload, buf[HEADER_SIZE + data_len:]
+
+
+def get_max_packet_size(cfg):
+    cfg = cfg or {}
+    try:
+        v = int(cfg.get('max_packet_size', MAX_PACKET_SIZE))
+        if v < 1024 or v > 16 * 1024 * 1024:
+            return MAX_PACKET_SIZE
+        return v
+    except (TypeError, ValueError):
+        return MAX_PACKET_SIZE
+
+
+# ---------------- TLS helpers ----------------
+
+def ensure_self_signed_cert(cert_path, key_path, common_name='PortFleet Relay'):
+    """Generate a self-signed PEM certificate + key if missing."""
+    if os.path.exists(cert_path) and os.path.exists(key_path):
+        return True
+    try:
+        from cryptography import x509
+        from cryptography.x509.oid import NameOID
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        import datetime
+
+        os.makedirs(os.path.dirname(cert_path), exist_ok=True)
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
+        now = datetime.datetime.utcnow()
+        san_list = [
+            x509.DNSName('localhost'),
+            x509.IPAddress(ipaddress.IPv4Address('127.0.0.1')),
+            x509.IPAddress(ipaddress.IPv6Address('::1')),
+        ]
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(subject)
+            .issuer_name(issuer)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=3650))
+            .add_extension(x509.SubjectAlternativeName(san_list), critical=False)
+            .sign(key, hashes.SHA256())
+        )
+        with open(key_path, 'wb') as f:
+            f.write(key.private_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PrivateFormat.TraditionalOpenSSL,
+                encryption_algorithm=serialization.NoEncryption(),
+            ))
+        with open(cert_path, 'wb') as f:
+            f.write(cert.public_bytes(serialization.Encoding.PEM))
+        return True
+    except Exception as e:
+        log_line('relay_server', 'self-signed cert generation failed: %s' % e)
+        return False
+
+
+def build_server_ssl_context(relay_cfg):
+    """Build server-side SSLContext for the relay control channel; raises ValueError on missing cert."""
+    cert_mode = (relay_cfg.get('tls_cert_mode') or 'auto').strip().lower()
+    if cert_mode == 'file':
+        certfile = (relay_cfg.get('tls_certfile') or '').strip()
+        keyfile = (relay_cfg.get('tls_keyfile') or '').strip()
+    else:
+        certfile = os.path.join(CERTS_DIR, 'relay_control.pem')
+        keyfile = os.path.join(CERTS_DIR, 'relay_control.key')
+        if not ensure_self_signed_cert(certfile, keyfile, 'PortFleet Relay Control'):
+            raise ValueError('Failed to generate self-signed relay control certificate')
+    if not certfile or not keyfile:
+        raise ValueError('TLS is enabled but certificate/key files are not configured')
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(certfile, keyfile)
+    return ctx
+
+
+def build_client_ssl_context(ca_file='', insecure_skip_verify=False):
+    ctx = ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
+    if ca_file:
+        ctx.load_verify_locations(cafile=ca_file)
+    if insecure_skip_verify:
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+# ---------------- PROXY Protocol v1/v2 parse & v2 encode ----------------
+
+def parse_proxy_protocol(data, peer_ip, trusted=True):
+    """Parse optional PROXY Protocol v1/v2 header from the start of a TCP stream.
+
+    Returns (status, visitor_ip, payload) where status in ('parsed', 'need_more', 'none').
+    """
+    fallback_ip = policy.normalize_ip(peer_ip) or 'unknown'
+    if not trusted or not data:
+        return 'none', fallback_ip, data
+
+    # PROXY Protocol v2
+    if len(data) < len(PROXY_V2_SIG):
+        if len(data) >= 5 and PROXY_V2_SIG.startswith(data):
+            return 'need_more', fallback_ip, data
+    elif data[:len(PROXY_V2_SIG)] == PROXY_V2_SIG:
+        if len(data) < 16:
+            return 'need_more', fallback_ip, data
+        ver_cmd = data[12]
+        ver = (ver_cmd & 0xF0) >> 4
+        cmd = ver_cmd & 0x0F
+        if ver != 2:
+            return 'none', fallback_ip, data
+        addr_len = struct.unpack('!H', data[14:16])[0]
+        if addr_len > PROXY_V2_MAX_ADDR_LEN:
+            return 'none', fallback_ip, data
+        total_len = 16 + addr_len
+        if len(data) < total_len:
+            return 'need_more', fallback_ip, data
+        fam = data[13]
+        payload = data[total_len:]
+        if cmd == 0x0:
+            return 'parsed', fallback_ip, payload
+        if cmd != 0x1:
+            return 'none', fallback_ip, data
+        if fam in (0x11, 0x12):
+            if addr_len < 12:
+                return 'none', fallback_ip, data
+            src_ip = socket.inet_ntop(socket.AF_INET, data[16:20])
+            return 'parsed', src_ip, payload
+        if fam in (0x21, 0x22):
+            if addr_len < 36:
+                return 'none', fallback_ip, data
+            raw_ip = socket.inet_ntop(socket.AF_INET6, data[16:32])
+            return 'parsed', policy.normalize_ip(raw_ip), payload
+        if fam == 0x00:
+            return 'parsed', fallback_ip, payload
+        return 'none', fallback_ip, data
+
+    # PROXY Protocol v1
+    if data.startswith(PROXY_V1_PREFIX):
+        crlf_idx = data.find(b'\r\n')
+        if crlf_idx == -1:
+            if len(data) <= PROXY_V1_MAX_LEN:
+                return 'need_more', fallback_ip, data
+            return 'none', fallback_ip, data
+        if crlf_idx > PROXY_V1_MAX_LEN:
+            return 'none', fallback_ip, data
+        try:
+            line = data[:crlf_idx].decode('ascii')
+        except UnicodeDecodeError:
+            return 'none', fallback_ip, data
+        parts = line.split(' ')
+        payload = data[crlf_idx + 2:]
+        if parts == ['PROXY', 'UNKNOWN']:
+            return 'parsed', fallback_ip, payload
+        if len(parts) == 6 and parts[0] == 'PROXY' and parts[1] in ('TCP4', 'TCP6'):
+            try:
+                if parts[1] == 'TCP4':
+                    src_obj = ipaddress.IPv4Address(parts[2])
+                    ipaddress.IPv4Address(parts[3])
+                else:
+                    src_obj = ipaddress.IPv6Address(parts[2])
+                    ipaddress.IPv6Address(parts[3])
+                src_port = int(parts[4])
+                dst_port = int(parts[5])
+                if 0 <= src_port <= 65535 and 0 <= dst_port <= 65535:
+                    return 'parsed', policy.normalize_ip(str(src_obj)), payload
+            except ValueError:
+                return 'none', fallback_ip, data
+        return 'none', fallback_ip, data
+
+    return 'none', fallback_ip, data
+
+
+def build_proxy_v2_header(src_ip, src_port, dst_ip, dst_port):
+    """Build a binary HAProxy PROXY Protocol v2 header for TCP over IPv4 or IPv6."""
+    src_n = policy.normalize_ip(src_ip)
+    dst_n = policy.normalize_ip(dst_ip)
+    try:
+        s_addr = ipaddress.ip_address(src_n)
+        d_addr = ipaddress.ip_address(dst_n)
+    except Exception:
+        return b''
+    src_port = int(src_port or 0) & 0xFFFF
+    dst_port = int(dst_port or 0) & 0xFFFF
+    if s_addr.version == 4 and d_addr.version == 4:
+        fam = 0x11  # AF_INET + STREAM
+        addr_bytes = s_addr.packed + d_addr.packed + struct.pack('!HH', src_port, dst_port)
+    elif s_addr.version == 6 and d_addr.version == 6:
+        fam = 0x21  # AF_INET6 + STREAM
+        addr_bytes = s_addr.packed + d_addr.packed + struct.pack('!HH', src_port, dst_port)
+    else:
+        return b''
+    return PROXY_V2_SIG + struct.pack('!BBH', 0x21, fam, len(addr_bytes)) + addr_bytes
+
+
+def inject_http_visitor_ip(first_data, visitor_ip):
+    """For plain HTTP requests, strip spoofed forwarding headers and inject authoritative
+    X-Real-Ip and X-Forwarded-For without modifying the request body. Non-HTTP payloads pass through.
+    """
+    if not first_data or not visitor_ip:
+        return first_data
+    if not first_data.startswith(_HTTP_METHODS):
+        return first_data
+    sep = first_data.find(b'\r\n\r\n')
+    if sep < 0:
+        return first_data
+    head = first_data[:sep]
+    tail = first_data[sep:]
+    lines = head.split(b'\r\n')
+    if not lines:
+        return first_data
+    req_line = lines[0]
+    kept = [req_line]
+    for line in lines[1:]:
+        low = line.lower()
+        if any(low.startswith(h) for h in _STRIP_HTTP_IP_HEADERS):
+            continue
+        kept.append(line)
+    try:
+        ip_b = policy.normalize_ip(visitor_ip).encode('ascii')
+    except Exception:
+        return first_data
+    kept.append(b'X-Real-Ip: ' + ip_b)
+    kept.append(b'X-Forwarded-For: ' + ip_b)
+    return b'\r\n'.join(kept) + tail

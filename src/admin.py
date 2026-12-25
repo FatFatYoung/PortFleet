@@ -6,6 +6,8 @@ import ipaddress
 from functools import wraps
 from flask import Flask, request, render_template, redirect, make_response, jsonify, g
 from accesslog import write_event, lan_public, is_private_ip as _is_private_ip
+import policy as _policy
+import relay_common as _rc
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if getattr(sys, 'frozen', False):
@@ -17,7 +19,41 @@ DB_PATH = os.path.join(BASE_DIR, 'gateway.db')
 PAGES_DIR = os.path.join(BASE_DIR, 'pages')
 AUTH_STATE_PATH = os.path.join(BASE_DIR, 'auth_state.json')
 ADMIN_STATE_PATH = os.path.join(BASE_DIR, 'admin_port_state.json')
-VERSION = '1.1.2.0'
+RELAY_SERVER_STATUS_PATH = os.path.join(BASE_DIR, 'relay_server_status.json')
+RELAY_CLIENT_STATUS_PATH = os.path.join(BASE_DIR, 'relay_client_status.json')
+RELAY_CMD_PATH = os.path.join(BASE_DIR, 'relay_cmd.json')
+VERSION = '2.0.0.0'
+
+DEFAULT_RELAY_SERVER = {
+    'enabled': False,
+    'control_port': 8024,
+    'reach_mode': 'internet',
+    'default_port_reach_mode': 'internet',
+    'client_ip_whitelist': '',
+    'client_ip_blacklist': '',
+    'visitor_ip_whitelist': '',
+    'visitor_ip_blacklist': '',
+    'trusted_proxies': '',
+    'tls_enabled': False,
+    'tls_cert_mode': 'auto',
+    'tls_certfile': '',
+    'tls_keyfile': '',
+    'max_packet_size': 1048576,
+    'port_policies': {},
+}
+
+DEFAULT_RELAY_CLIENT = {
+    'enabled': False,
+    'server_host': '',
+    'server_port': 8024,
+    'client_id': '',
+    'token': '',
+    'tls_enabled': False,
+    'tls_ca_file': '',
+    'tls_insecure_skip_verify': False,
+    'max_packet_size': 1048576,
+    'rules': [],
+}
 
 LOG_TAG = 'admin'
 LOG_DIR = os.path.join(os.path.dirname(sys.executable) if getattr(sys, 'frozen', False)
@@ -184,11 +220,124 @@ def load_config():
 
 def save_config(cfg):
     with _config_lock:
+        ensure_relay_defaults(cfg)
         tmp = CONFIG_PATH + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(cfg, f, ensure_ascii=False, indent=2)
         os.replace(tmp, CONFIG_PATH)
     _log('config saved (managed ports: %s)' % ','.join(sorted(str(p.get('listen', '?')) for p in cfg.get('gateway_ports', []))))
+
+
+def ensure_relay_defaults(cfg):
+    """Ensure relay_server and relay_client dicts exist without overwriting existing values."""
+    if not isinstance(cfg.get('relay_server'), dict):
+        cfg['relay_server'] = dict(DEFAULT_RELAY_SERVER)
+    else:
+        for k, v in DEFAULT_RELAY_SERVER.items():
+            cfg['relay_server'].setdefault(k, v if not isinstance(v, dict) else dict(v))
+    if not isinstance(cfg.get('relay_client'), dict):
+        cfg['relay_client'] = dict(DEFAULT_RELAY_CLIENT)
+    else:
+        for k, v in DEFAULT_RELAY_CLIENT.items():
+            cfg['relay_client'].setdefault(k, list(v) if isinstance(v, list) else v)
+    return cfg
+
+
+def send_relay_cmd(target, action, **extra):
+    """Write an atomic command file consumed by relay_server / relay_client within 1s."""
+    try:
+        payload = {'seq': int(time.time() * 1000), 'target': target, 'action': action}
+        payload.update(extra)
+        tmp = RELAY_CMD_PATH + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(payload, f, ensure_ascii=False)
+        os.replace(tmp, RELAY_CMD_PATH)
+        return True
+    except Exception as e:
+        _log('send_relay_cmd failed: %s' % e)
+        return False
+
+
+def is_reserved_port(port):
+    return (40000 <= port <= 47999) or (48000 <= port <= 49151)
+
+
+def port_conflict_error(cfg, port, skip_gw_idx=-1, skip_relay_ctrl=False, skip_relay_key=''):
+    """Check port against reserved ranges, admin_port, gateway_ports, and relay control/policies."""
+    if not (1 <= port <= 65535):
+        return T('端口范围 1-65535', 'Port must be between 1 and 65535.')
+    if 40000 <= port <= 47999:
+        return T('端口 40000-47999 为网关保留段', 'Ports 40000-47999 are reserved for the gateway.')
+    if 48000 <= port <= 49151:
+        return T('端口 48000-49151 为中继内部桥接保留段', 'Ports 48000-49151 are reserved for relay bridges.')
+    if port == int(cfg.get('admin_port', 28765)):
+        return T('与管理端口冲突', 'Conflicts with the admin port.')
+    rs = cfg.get('relay_server') if isinstance(cfg.get('relay_server'), dict) else {}
+    if not skip_relay_ctrl:
+        try:
+            if int(rs.get('control_port', 8024)) == port:
+                return T('与中继控制端口冲突', 'Conflicts with the relay control port.')
+        except (TypeError, ValueError):
+            pass
+    for idx, p in enumerate(cfg.get('gateway_ports', []) or []):
+        if idx == skip_gw_idx:
+            continue
+        if isinstance(p, dict) and p.get('_relay_key') and p.get('_relay_key') == skip_relay_key:
+            continue
+        if int(p.get('listen') or 0) == port:
+            return T('与接管端口冲突', 'Conflicts with a taken-over port.')
+    if rs.get('enabled'):
+        pp = rs.get('port_policies') if isinstance(rs.get('port_policies'), dict) else {}
+        for rk, pv in pp.items():
+            if rk == skip_relay_key or not isinstance(pv, dict) or pv.get('enabled') is False:
+                continue
+            try:
+                rport = int(rk.rsplit(':', 1)[1])
+            except Exception:
+                continue
+            if rport == port and not (pv.get('proto') == 'web_auth' and rk == skip_relay_key):
+                return T('与中继映射端口冲突', 'Conflicts with a relay mapped port.')
+    return ''
+
+
+def _relay_server_cfg(cfg):
+    rs = cfg.get('relay_server') if isinstance(cfg.get('relay_server'), dict) else {}
+    out = dict(DEFAULT_RELAY_SERVER)
+    out.update(rs)
+    if not isinstance(out.get('port_policies'), dict):
+        out['port_policies'] = {}
+    return out
+
+
+def _relay_client_cfg(cfg):
+    rc_cfg = cfg.get('relay_client') if isinstance(cfg.get('relay_client'), dict) else {}
+    out = dict(DEFAULT_RELAY_CLIENT)
+    out.update(rc_cfg)
+    if not isinstance(out.get('rules'), list):
+        out['rules'] = []
+    return out
+
+
+def _read_relay_server_status():
+    try:
+        with open(RELAY_SERVER_STATUS_PATH, 'r', encoding='utf-8') as f:
+            st = json.load(f)
+        if time.time() - float(st.get('ts', 0)) <= 15:
+            return st, True
+    except Exception:
+        pass
+    return {'running': False, 'error': T('无状态心跳', 'No status heartbeat'), 'online_clients': [], 'listeners': []}, False
+
+
+def _read_relay_client_status():
+    try:
+        with open(RELAY_CLIENT_STATUS_PATH, 'r', encoding='utf-8') as f:
+            st = json.load(f)
+        if time.time() - float(st.get('ts', 0)) <= 15:
+            return st, True
+    except Exception:
+        pass
+    return {'running': False, 'state': 'disabled', 'peer': '', 'active_streams': 0, 'last_error': '', 'logs': []}, False
 
 # ---------------- db ----------------
 def get_db():
@@ -239,6 +388,15 @@ def init_db():
         username TEXT NOT NULL,
         port INTEGER NOT NULL,
         PRIMARY KEY (username, port)
+    );
+    CREATE TABLE IF NOT EXISTS relay_clients (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id TEXT UNIQUE NOT NULL,
+        salt TEXT NOT NULL,
+        token_hash TEXT NOT NULL,
+        allowed_ports TEXT DEFAULT '',
+        enabled INTEGER DEFAULT 1,
+        created_at INTEGER
     );
     ''')
     # 孤儿授权清理（幂等）：历史幽灵授权（如"暂无普通用户"占位文案被当用户保存）挂的行，
@@ -735,6 +893,8 @@ def admin_state():
         if time.time() - float(st.get('ts', 0)) <= 15:
             rd_ok = bool(st.get('driver_ok'))
             rd_detail = st.get('detail', '')
+            if rd_ok and not any(not p.get('_relay_key') for p in (cfg.get('gateway_ports') or [])):
+                rd_detail = T('待命（无接管端口）', 'Standby (no takeover ports)')
         else:
             rd_detail = T('心跳超时', 'Heartbeat timeout')
     except Exception:
@@ -749,18 +909,132 @@ def admin_state():
     for r2 in db2.execute('SELECT username FROM sessions WHERE expires_at >= ?', (now_ts,)):
         online.add(r2['username'])
     session_min = session_seconds(cfg) // 60
+    gw_ports = cfg.get('gateway_ports', []) or []
+    acl_ports = [{'name': p.get('name', ''), 'listen': int(p['listen']), 'relay': bool(p.get('_relay_key'))}
+                 for p in gw_ports if isinstance(p, dict) and p.get('listen')]
+
+    # Relay server & client state
+    rs_cfg = _relay_server_cfg(cfg)
+    rc_cfg = _relay_client_cfg(cfg)
+    rs_st, rs_hb = _read_relay_server_status()
+    rc_st, rc_hb = _read_relay_client_status()
+
+    online_by_cid = {c.get('client_id'): c for c in (rs_st.get('online_clients') or []) if isinstance(c, dict)}
+    relay_clients = []
+    for rc_row in db2.execute('SELECT client_id, allowed_ports, enabled, created_at FROM relay_clients ORDER BY client_id'):
+        cid = rc_row['client_id']
+        oc = online_by_cid.get(cid)
+        relay_clients.append({
+            'client_id': cid,
+            'allowed_ports': rc_row['allowed_ports'] or '1000-65535',
+            'enabled': bool(rc_row['enabled']),
+            'created_at': rc_row['created_at'] or 0,
+            'online': bool(oc and rs_hb),
+            'ip': (oc.get('ip') if oc else ''),
+            'conn_id': (oc.get('conn_id') if oc else 0),
+            'active_streams': (oc.get('active_streams') if oc else 0),
+        })
+
+    # Aggregate relay mapped ports from live online clients + saved port_policies
+    port_policies = rs_cfg.get('port_policies') or {}
+    relay_ports = []
+    seen_rp = set()
+    for oc in (rs_st.get('online_clients') or []):
+        cid = oc.get('client_id')
+        for r in (oc.get('rules') or []):
+            pport = int(r.get('public_port') or 0)
+            key = '%s:%d' % (cid, pport)
+            seen_rp.add(key)
+            pp = port_policies.get(key) if isinstance(port_policies.get(key), dict) else {}
+            relay_ports.append({
+                'key': key,
+                'client_id': cid,
+                'public_port': pport,
+                'target_host': r.get('target_host', ''),
+                'target_port': int(r.get('target_port') or 0),
+                'online': True,
+                'active_streams': int(r.get('active_streams') or 0),
+                'error': r.get('error', ''),
+                'name': pp.get('name', r.get('name', '')),
+                'proto': pp.get('proto', r.get('proto', 'tcp')),
+                'scheme': pp.get('scheme', r.get('scheme', 'http')),
+                'auth': pp.get('auth', r.get('auth', 'required')),
+                'reach_mode': pp.get('reach_mode', r.get('reach_mode', rs_cfg.get('default_port_reach_mode', 'internet'))),
+                'visitor_whitelist': pp.get('visitor_whitelist', ''),
+                'visitor_blacklist': pp.get('visitor_blacklist', ''),
+                'enabled': pp.get('enabled', True) is not False,
+            })
+    for key, pp in port_policies.items():
+        if key in seen_rp or not isinstance(pp, dict):
+            continue
+        try:
+            cid, pport_s = key.rsplit(':', 1)
+            pport = int(pport_s)
+        except Exception:
+            continue
+        relay_ports.append({
+            'key': key,
+            'client_id': cid,
+            'public_port': pport,
+            'target_host': pp.get('target_host', ''),
+            'target_port': int(pp.get('target_port') or 0),
+            'online': False,
+            'active_streams': 0,
+            'error': '',
+            'name': pp.get('name', ''),
+            'proto': pp.get('proto', 'tcp'),
+            'scheme': pp.get('scheme', 'http'),
+            'auth': pp.get('auth', 'required'),
+            'reach_mode': pp.get('reach_mode', rs_cfg.get('default_port_reach_mode', 'internet')),
+            'visitor_whitelist': pp.get('visitor_whitelist', ''),
+            'visitor_blacklist': pp.get('visitor_blacklist', ''),
+            'enabled': pp.get('enabled', True) is not False,
+        })
+
+    relay_server_public = {k: v for k, v in rs_cfg.items() if k != 'port_policies'}
+    relay_client_public = dict(rc_cfg)
+    relay_client_public['token_set'] = bool((rc_cfg.get('token') or '').strip())
+    relay_client_public['token'] = ''  # Never echo plaintext token back in GET state unless explicitly requested
+
     return jsonify(ok=True, username=user, version=VERSION,
                    admin_port=cfg.get('admin_port', 28765), admin_mode=_admin_mode(cfg), auth_port=auth_port,
                    auth_next_rotate=auth_next, auth_next_rotate_ts=auth_next_ts,
                    auth_rotate_minutes=cfg.get('auth_rotate_minutes', 30),
                    session_minutes=session_min,
                    online_users=len(online),
-                   ports=cfg.get('gateway_ports', []),
+                   ports=[p for p in gw_ports if not (isinstance(p, dict) and p.get('_relay_key'))],
+                   acl_ports=acl_ports,
                    users=[{'username': u['username'], 'is_admin': bool(u['is_admin']),
                            'online': u['username'] in online} for u in users],
                    acl=acl, gateway_running=True, redirector_running=rd_ok,
                    redirector_detail=rd_detail,
-                   firewall=_fw_state(cfg.get('firewall')))
+                   firewall=_fw_state(cfg.get('firewall')),
+                   relay_server_cfg=relay_server_public,
+                   relay_server_status={
+                       'alive': rs_hb,
+                       'running': bool(rs_st.get('running') and rs_hb),
+                       'error': rs_st.get('error', ''),
+                       'online_count': len(rs_st.get('online_clients') or []),
+                       'total_streams': int(rs_st.get('total_streams') or 0),
+                       'total_rx': int(rs_st.get('total_rx') or 0),
+                       'total_tx': int(rs_st.get('total_tx') or 0),
+                   },
+                   relay_clients=relay_clients,
+                   relay_ports=relay_ports,
+                   relay_client_cfg=relay_client_public,
+                   relay_client_status={
+                       'alive': rc_hb,
+                       'running': bool(rc_st.get('running') and rc_hb),
+                       'state': rc_st.get('state', 'disabled') if rc_hb else 'stopped',
+                       'peer': rc_st.get('peer', ''),
+                       'client_id': rc_st.get('client_id', ''),
+                       'conn_id': int(rc_st.get('conn_id') or 0),
+                       'active_streams': int(rc_st.get('active_streams') or 0),
+                       'last_rx': rc_st.get('last_rx', ''),
+                       'last_tx': rc_st.get('last_tx', ''),
+                       'last_error': rc_st.get('last_error', ''),
+                       'logs': rc_st.get('logs') or [],
+                   })
 
 
 @app.route('/api/admin/traffic', methods=['GET'])
@@ -971,10 +1245,11 @@ def admin_ports():
             return jsonify(ok=False, error=T('端口 47000-47999 为网关保留段', 'Ports 47000-47999 are reserved for the gateway.'))
         if target and not target.startswith(('http://', 'https://')):
             return jsonify(ok=False, error=T('目标地址须以 http:// 或 https:// 开头（留空 = 自动 http://127.0.0.1:对外端口）', 'Target must start with http:// or https:// (leave empty = auto http://127.0.0.1:<listen port>).'))
-        if any(p['listen'] == listen for p in ports):
+        cerr = port_conflict_error(cfg, listen)
+        if cerr:
+            return jsonify(ok=False, error=cerr)
+        if any(p['listen'] == listen and not p.get('_relay_key') for p in ports):
             return jsonify(ok=False, error=T('端口已被接管', 'This port is already taken over.'))
-        if listen == cfg.get('admin_port', 28765):
-            return jsonify(ok=False, error=T('与管理端口冲突', 'Conflicts with the admin port.'))
         policy, perr = normalize_policy(data)
         if perr:
             return jsonify(ok=False, error=perr)
@@ -1258,12 +1533,9 @@ def admin_config():
         new_port = int(data['admin_port'])
         if not (1024 <= new_port <= 65535):
             return jsonify(ok=False, error=T('端口范围 1024-65535', 'Port must be between 1024 and 65535.'))
-        if 47000 <= new_port <= 47999:
-            return jsonify(ok=False, error=T('端口 47000-47999 为网关保留段', 'Ports 47000-47999 are reserved for the gateway.'))
-        if 47000 <= new_port <= 47999:
-            return jsonify(ok=False, error=T('端口 47000-47999 为网关保留段', 'Ports 47000-47999 are reserved for the gateway.'))
-        if any(p['listen'] == new_port for p in cfg.get('gateway_ports', [])):
-            return jsonify(ok=False, error=T('与接管端口冲突', 'Conflicts with a taken-over port.'))
+        cerr = port_conflict_error(cfg, new_port, skip_relay_ctrl=False)
+        if cerr:
+            return jsonify(ok=False, error=cerr)
         old = cfg.get('admin_port', 28765)
         cfg['admin_port'] = new_port
         moved = (new_port != old)
@@ -1345,6 +1617,402 @@ def admin_kick():
     db.commit()
     admin_audit('user_kick', target=username, detail='all_sessions+presence_revoked')
     return jsonify(ok=True)
+
+
+# ---------------- Relay Server / Relay Client / Port Mapping API ----------------
+_RELAY_REACH_MODES = ('intranet', 'lan', 'internet')
+
+
+def _validate_ip_list_str(raw, label):
+    entries = _policy.parse_ip_list(raw)
+    for item in entries:
+        # Allow CIDR, single IP, IPv4 range a-b, and IPv4 wildcard a.b.c.*
+        if '-' in item and '/' not in item and '*' not in item:
+            try:
+                a, b = item.split('-', 1)
+                ipaddress.IPv4Address(a.strip())
+                ipaddress.IPv4Address(b.strip())
+                continue
+            except Exception:
+                return None, T('%s 格式错误: %s', 'Invalid %s entry: %s') % (label, item)
+        if '*' in item and '/' not in item:
+            parts = item.split('.')
+            if len(parts) == 4 and all(p == '*' or (p.isdigit() and 0 <= int(p) <= 255) for p in parts):
+                continue
+            return None, T('%s 格式错误: %s', 'Invalid %s entry: %s') % (label, item)
+        try:
+            ipaddress.ip_network(item, strict=False)
+        except Exception:
+            return None, T('%s 格式错误: %s', 'Invalid %s entry: %s') % (label, item)
+    return ','.join(entries), None
+
+
+@app.route('/api/admin/relay-server', methods=['POST'])
+def admin_relay_server():
+    if not require_admin():
+        return jsonify(ok=False, error='unauthorized'), 401
+    data = request.get_json(force=True, silent=True) or {}
+    action = (data.get('action') or 'save').strip().lower()
+    cfg = load_config()
+    ensure_relay_defaults(cfg)
+    rs = cfg['relay_server']
+
+    if action == 'kick':
+        cid = str(data.get('client_id') or '').strip()
+        if not cid:
+            return jsonify(ok=False, error=T('缺少客户端 ID', 'Missing client ID.'))
+        send_relay_cmd('server', 'kick_client', client_id=cid)
+        admin_audit('relay_client_kick', target=cid)
+        return jsonify(ok=True)
+
+    if action == 'save':
+        if 'enabled' in data:
+            rs['enabled'] = bool(data['enabled'])
+        if 'control_port' in data:
+            try:
+                cport = int(data['control_port'])
+            except (TypeError, ValueError):
+                return jsonify(ok=False, error=T('控制端口必须是整数', 'Control port must be an integer.'))
+            cerr = port_conflict_error(cfg, cport, skip_relay_ctrl=True)
+            if cerr:
+                admin_audit('relay_server_save', ok=False, reason=cerr)
+                return jsonify(ok=False, error=cerr)
+            rs['control_port'] = cport
+        for rk in ('reach_mode', 'default_port_reach_mode'):
+            if rk in data:
+                v = str(data.get(rk) or '').strip().lower()
+                if v not in _RELAY_REACH_MODES:
+                    return jsonify(ok=False, error=T('接入模式必须是 intranet / lan / internet',
+                                                     'Reach mode must be intranet, lan or internet.'))
+                rs[rk] = v
+        for ik in ('client_ip_whitelist', 'client_ip_blacklist',
+                   'visitor_ip_whitelist', 'visitor_ip_blacklist', 'trusted_proxies'):
+            if ik in data:
+                cleaned, err = _validate_ip_list_str(data.get(ik) or '', ik)
+                if err:
+                    admin_audit('relay_server_save', ok=False, reason=err)
+                    return jsonify(ok=False, error=err)
+                rs[ik] = cleaned
+        if 'tls_enabled' in data:
+            rs['tls_enabled'] = bool(data['tls_enabled'])
+        if 'tls_cert_mode' in data:
+            tm = str(data.get('tls_cert_mode') or 'auto').strip().lower()
+            if tm not in ('auto', 'file'):
+                return jsonify(ok=False, error=T('证书模式必须是 auto 或 file', 'Certificate mode must be auto or file.'))
+            rs['tls_cert_mode'] = tm
+        if 'tls_certfile' in data:
+            rs['tls_certfile'] = str(data.get('tls_certfile') or '').strip()
+        if 'tls_keyfile' in data:
+            rs['tls_keyfile'] = str(data.get('tls_keyfile') or '').strip()
+        if rs.get('tls_enabled') and rs.get('tls_cert_mode') == 'file':
+            if not rs.get('tls_certfile') or not rs.get('tls_keyfile'):
+                return jsonify(ok=False, error=T('自定义 TLS 证书模式需同时填写证书和私钥路径',
+                                                 'Custom TLS mode requires both certificate and key paths.'))
+        if 'max_packet_size' in data:
+            try:
+                mps = int(data['max_packet_size'])
+                if not (4096 <= mps <= 16 * 1024 * 1024):
+                    raise ValueError
+            except (TypeError, ValueError):
+                return jsonify(ok=False, error=T('单包上限范围 4096-16777216 字节', 'Max packet size must be 4096-16777216 bytes.'))
+            rs['max_packet_size'] = mps
+        cfg['relay_server'] = rs
+        save_config(cfg)
+        admin_audit('relay_server_save', detail='enabled=%s,port=%s,reach=%s,tls=%s' % (
+            rs['enabled'], rs['control_port'], rs['reach_mode'], rs['tls_enabled']))
+        return jsonify(ok=True)
+
+    return jsonify(ok=False, error=T('未知操作', 'Unknown action.'))
+
+
+@app.route('/api/admin/relay-clients', methods=['POST'])
+def admin_relay_clients():
+    if not require_admin():
+        return jsonify(ok=False, error='unauthorized'), 401
+    data = request.get_json(force=True, silent=True) or {}
+    action = (data.get('action') or '').strip().lower()
+    client_id = str(data.get('client_id') or '').strip()
+    db = get_db()
+    now = int(time.time())
+
+    if action == 'add':
+        if not client_id or len(client_id) > 64 or any(c in client_id for c in '\r\n\t :/\\'):
+            return jsonify(ok=False, error=T('客户端 ID 无效（1-64 位，不能含空格或冒号）',
+                                             'Invalid client ID (1-64 chars; no spaces or colons).'))
+        raw_tok = str(data.get('token') or '').strip()
+        generated = False
+        if not raw_tok:
+            raw_tok = secrets.token_urlsafe(24)
+            generated = True
+        if len(raw_tok) < 4:
+            return jsonify(ok=False, error=T('Token 至少 4 位', 'Token must be at least 4 characters.'))
+        allowed_ports = str(data.get('allowed_ports') or '1000-65535').strip()
+        if not allowed_ports:
+            allowed_ports = '1000-65535'
+        enabled = 0 if data.get('enabled') is False else 1
+        salt, thash = _rc.hash_token(raw_tok)
+        try:
+            db.execute(
+                'INSERT INTO relay_clients (client_id, salt, token_hash, allowed_ports, enabled, created_at) '
+                'VALUES (?,?,?,?,?,?)',
+                (client_id, salt, thash, allowed_ports, enabled, now),
+            )
+            db.commit()
+        except sqlite3.IntegrityError:
+            return jsonify(ok=False, error=T('该中继客户端 ID 已存在', 'This relay client ID already exists.'))
+        admin_audit('relay_client_add', target=client_id, detail='allowed_ports=%s,generated_token=%s' % (allowed_ports, generated))
+        return jsonify(ok=True, token=raw_tok, generated=generated)
+
+    if action == 'reset_token':
+        if not client_id:
+            return jsonify(ok=False, error=T('缺少客户端 ID', 'Missing client ID.'))
+        row = db.execute('SELECT 1 FROM relay_clients WHERE client_id=?', (client_id,)).fetchone()
+        if not row:
+            return jsonify(ok=False, error=T('中继客户端不存在', 'Relay client not found.'))
+        raw_tok = str(data.get('token') or '').strip()
+        generated = False
+        if not raw_tok:
+            raw_tok = secrets.token_urlsafe(24)
+            generated = True
+        if len(raw_tok) < 4:
+            return jsonify(ok=False, error=T('Token 至少 4 位', 'Token must be at least 4 characters.'))
+        salt, thash = _rc.hash_token(raw_tok)
+        db.execute('UPDATE relay_clients SET salt=?, token_hash=? WHERE client_id=?', (salt, thash, client_id))
+        db.commit()
+        send_relay_cmd('server', 'kick_client', client_id=client_id)
+        admin_audit('relay_client_reset_token', target=client_id, detail='generated=%s' % generated)
+        return jsonify(ok=True, token=raw_tok, generated=generated)
+
+    if action == 'toggle':
+        if not client_id:
+            return jsonify(ok=False, error=T('缺少客户端 ID', 'Missing client ID.'))
+        row = db.execute('SELECT enabled FROM relay_clients WHERE client_id=?', (client_id,)).fetchone()
+        if not row:
+            return jsonify(ok=False, error=T('中继客户端不存在', 'Relay client not found.'))
+        new_en = 0 if row['enabled'] else 1
+        db.execute('UPDATE relay_clients SET enabled=? WHERE client_id=?', (new_en, client_id))
+        db.commit()
+        if not new_en:
+            send_relay_cmd('server', 'kick_client', client_id=client_id)
+        admin_audit('relay_client_toggle', target=client_id, detail='enabled=%d' % new_en)
+        return jsonify(ok=True, enabled=bool(new_en))
+
+    if action == 'del':
+        err = require_admin_pw(data)
+        if err:
+            admin_audit('relay_client_del', ok=False, reason='pw_confirm_failed', target=client_id)
+            return err
+        if not client_id:
+            return jsonify(ok=False, error=T('缺少客户端 ID', 'Missing client ID.'))
+        db.execute('DELETE FROM relay_clients WHERE client_id=?', (client_id,))
+        db.commit()
+        send_relay_cmd('server', 'kick_client', client_id=client_id)
+        cfg = load_config()
+        rs = _relay_server_cfg(cfg)
+        pp = rs.get('port_policies') or {}
+        for k in [k for k in pp if k.startswith(client_id + ':')]:
+            pp.pop(k, None)
+        cfg['relay_server']['port_policies'] = pp
+        cfg['gateway_ports'] = [p for p in (cfg.get('gateway_ports') or [])
+                                if not (isinstance(p, dict) and str(p.get('_relay_key') or '').startswith(client_id + ':'))]
+        save_config(cfg)
+        admin_audit('relay_client_del', target=client_id, detail='policies_revoked')
+        return jsonify(ok=True)
+
+    return jsonify(ok=False, error=T('未知操作', 'Unknown action.'))
+
+
+@app.route('/api/admin/relay-port-policy', methods=['POST'])
+def admin_relay_port_policy():
+    if not require_admin():
+        return jsonify(ok=False, error='unauthorized'), 401
+    data = request.get_json(force=True, silent=True) or {}
+    client_id = str(data.get('client_id') or '').strip()
+    try:
+        public_port = int(data.get('public_port'))
+    except (TypeError, ValueError):
+        return jsonify(ok=False, error=T('端口必须是整数', 'Port must be an integer.'))
+    if not client_id or not (1 <= public_port <= 65535):
+        return jsonify(ok=False, error=T('客户端 ID 或端口无效', 'Invalid client ID or port.'))
+    key = '%s:%d' % (client_id, public_port)
+
+    cfg = load_config()
+    ensure_relay_defaults(cfg)
+    rs = cfg['relay_server']
+    pp = rs.get('port_policies') if isinstance(rs.get('port_policies'), dict) else {}
+
+    if data.get('action') == 'del':
+        pp.pop(key, None)
+        rs['port_policies'] = pp
+        cfg['gateway_ports'] = [p for p in (cfg.get('gateway_ports') or [])
+                                if not (isinstance(p, dict) and p.get('_relay_key') == key)]
+        save_config(cfg)
+        send_relay_cmd('server', 'reload')
+        admin_audit('relay_port_policy_del', target=key)
+        return jsonify(ok=True)
+
+    cerr = port_conflict_error(cfg, public_port, skip_relay_ctrl=False, skip_relay_key=key)
+    if cerr:
+        admin_audit('relay_port_policy', ok=False, target=key, reason=cerr)
+        return jsonify(ok=False, error=cerr)
+
+    reach = str(data.get('reach_mode') or rs.get('default_port_reach_mode') or 'internet').strip().lower()
+    if reach not in _RELAY_REACH_MODES:
+        return jsonify(ok=False, error=T('接入模式必须是 intranet / lan / internet',
+                                         'Reach mode must be intranet, lan or internet.'))
+    proto = str(data.get('proto') or 'tcp').strip().lower()
+    if proto not in ('tcp', 'web_auth'):
+        return jsonify(ok=False, error=T('协议模式必须是 tcp 或 web_auth', 'Mode must be tcp or web_auth.'))
+    scheme = str(data.get('scheme') or 'http').strip().lower()
+    if scheme not in ('http', 'https'):
+        return jsonify(ok=False, error=T('Web 协议必须是 http 或 https', 'Web scheme must be http or https.'))
+    auth = str(data.get('auth') or 'required').strip().lower()
+    if auth not in ('required', 'off'):
+        return jsonify(ok=False, error=T('认证开关必须是 required 或 off', 'Auth switch must be required or off.'))
+    vwl, err1 = _validate_ip_list_str(data.get('visitor_whitelist') or '', 'visitor_whitelist')
+    if err1:
+        return jsonify(ok=False, error=err1)
+    vbl, err2 = _validate_ip_list_str(data.get('visitor_blacklist') or '', 'visitor_blacklist')
+    if err2:
+        return jsonify(ok=False, error=err2)
+
+    if proto == 'web_auth' and scheme == 'https':
+        try:
+            import certgen
+            ok, how = certgen.ensure_port_cert({'listen': public_port})
+        except Exception as e:
+            ok, how = False, T('证书组件异常: %s', 'Certificate component error: %s') % e
+        if not ok:
+            admin_audit('relay_port_policy', ok=False, target=key, reason=str(how))
+            return jsonify(ok=False, error=str(how))
+
+    existing = pp.get(key) if isinstance(pp.get(key), dict) else {}
+    entry = {
+        'name': str(data.get('name') or '').strip()[:64],
+        'target_host': existing.get('target_host', ''),
+        'target_port': existing.get('target_port', 0),
+        'reach_mode': reach,
+        'proto': proto,
+        'scheme': scheme,
+        'auth': auth,
+        'visitor_whitelist': vwl,
+        'visitor_blacklist': vbl,
+        'enabled': data.get('enabled', True) is not False,
+    }
+    pp[key] = entry
+    rs['port_policies'] = pp
+    # If switched away from web_auth, remove linked gateway_ports entry immediately
+    if proto != 'web_auth' or not entry['enabled']:
+        cfg['gateway_ports'] = [p for p in (cfg.get('gateway_ports') or [])
+                                if not (isinstance(p, dict) and p.get('_relay_key') == key)]
+    save_config(cfg)
+    send_relay_cmd('server', 'reload')
+    admin_audit('relay_port_policy', target=key,
+                detail='proto=%s,reach=%s,auth=%s,scheme=%s' % (proto, reach, auth, scheme))
+    return jsonify(ok=True)
+
+
+@app.route('/api/admin/relay-client', methods=['POST'])
+def admin_relay_client():
+    if not require_admin():
+        return jsonify(ok=False, error='unauthorized'), 401
+    data = request.get_json(force=True, silent=True) or {}
+    action = (data.get('action') or 'save').strip().lower()
+    cfg = load_config()
+    ensure_relay_defaults(cfg)
+    rc_cfg = cfg['relay_client']
+
+    if action == 'reconnect':
+        send_relay_cmd('client', 'reconnect')
+        admin_audit('relay_map_reconnect')
+        return jsonify(ok=True)
+
+    if action == 'save':
+        if 'enabled' in data:
+            rc_cfg['enabled'] = bool(data['enabled'])
+        if 'server_host' in data:
+            rc_cfg['server_host'] = str(data.get('server_host') or '').strip()
+        if 'server_port' in data:
+            try:
+                sport = int(data['server_port'])
+            except (TypeError, ValueError):
+                return jsonify(ok=False, error=T('服务端控制端口必须是整数', 'Server port must be an integer.'))
+            if not (1 <= sport <= 65535):
+                return jsonify(ok=False, error=T('端口范围 1-65535', 'Port must be between 1 and 65535.'))
+            rc_cfg['server_port'] = sport
+        if 'client_id' in data:
+            cid = str(data.get('client_id') or '').strip()
+            if cid and any(c in cid for c in '\r\n\t '):
+                return jsonify(ok=False, error=T('客户端 ID 不能含空白字符', 'Client ID cannot contain whitespace.'))
+            rc_cfg['client_id'] = cid
+        if 'token' in data:
+            tok = str(data.get('token') or '').strip()
+            if tok or data.get('clear_token'):
+                rc_cfg['token'] = tok
+        if 'tls_enabled' in data:
+            rc_cfg['tls_enabled'] = bool(data['tls_enabled'])
+        if 'tls_ca_file' in data:
+            rc_cfg['tls_ca_file'] = str(data.get('tls_ca_file') or '').strip()
+        if 'tls_insecure_skip_verify' in data:
+            rc_cfg['tls_insecure_skip_verify'] = bool(data['tls_insecure_skip_verify'])
+        if 'max_packet_size' in data:
+            try:
+                mps = int(data['max_packet_size'])
+                if not (4096 <= mps <= 16 * 1024 * 1024):
+                    raise ValueError
+            except (TypeError, ValueError):
+                return jsonify(ok=False, error=T('单包上限范围 4096-16777216 字节', 'Max packet size must be 4096-16777216 bytes.'))
+            rc_cfg['max_packet_size'] = mps
+        if rc_cfg['enabled']:
+            if not rc_cfg.get('server_host') or not rc_cfg.get('client_id') or not rc_cfg.get('token'):
+                return jsonify(ok=False, error=T('启用映射客户端前必须填写服务端地址、客户端 ID 和 Token',
+                                                 'Server host, client ID and token are required to enable the mapping client.'))
+        cfg['relay_client'] = rc_cfg
+        save_config(cfg)
+        admin_audit('relay_client_cfg', detail='enabled=%s,server=%s:%s,tls=%s' % (
+            rc_cfg['enabled'], rc_cfg['server_host'], rc_cfg['server_port'], rc_cfg['tls_enabled']))
+        return jsonify(ok=True)
+
+    if action == 'rule_add':
+        try:
+            pub_port = int(data.get('public_port'))
+            tgt_port = int(data.get('target_port'))
+        except (TypeError, ValueError):
+            return jsonify(ok=False, error=T('端口必须是整数', 'Ports must be integers.'))
+        tgt_host = str(data.get('target_host') or '127.0.0.1').strip()
+        inject_ip = str(data.get('inject_ip') or 'none').strip().lower()
+        if not (1 <= pub_port <= 65535) or not (1 <= tgt_port <= 65535) or not tgt_host:
+            return jsonify(ok=False, error=T('端口范围 1-65535 且目标主机必填', 'Ports must be 1-65535 and target host is required.'))
+        if inject_ip not in ('none', 'http', 'proxy_v2'):
+            return jsonify(ok=False, error=T('访客 IP 注入选项无效', 'Invalid visitor IP injection mode.'))
+        rules = list(rc_cfg.get('rules') or [])
+        if any(int(r.get('public_port') or 0) == pub_port for r in rules):
+            return jsonify(ok=False, error=T('该远端映射端口已存在', 'This remote mapped port already exists.'))
+        rules.append({
+            'public_port': pub_port,
+            'target_host': tgt_host,
+            'target_port': tgt_port,
+            'inject_ip': inject_ip,
+        })
+        rc_cfg['rules'] = rules
+        cfg['relay_client'] = rc_cfg
+        save_config(cfg)
+        admin_audit('relay_map_add', target=str(pub_port), detail='%s:%d,inject=%s' % (tgt_host, tgt_port, inject_ip))
+        return jsonify(ok=True)
+
+    if action == 'rule_del':
+        try:
+            pub_port = int(data.get('public_port'))
+        except (TypeError, ValueError):
+            return jsonify(ok=False, error=T('端口必须是整数', 'Port must be an integer.'))
+        rules = [r for r in (rc_cfg.get('rules') or []) if int(r.get('public_port') or 0) != pub_port]
+        rc_cfg['rules'] = rules
+        cfg['relay_client'] = rc_cfg
+        save_config(cfg)
+        admin_audit('relay_map_del', target=str(pub_port))
+        return jsonify(ok=True)
+
+    return jsonify(ok=False, error=T('未知操作', 'Unknown action.'))
 
 
 def clear_all_sessions(db):

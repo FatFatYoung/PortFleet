@@ -19,8 +19,14 @@ STOP_FILE = os.path.join(APP_DIR, 'portfleet.stop')
 CONFIG_PATH = os.path.join(SRC_DIR, 'config.json')
 PY = sys.executable
 TASK_NAME = 'PortFleet'
-VERSION = '1.1.2.0'
-COMPONENTS = {'admin': 'admin', 'auth': 'authsvc', 'redirector': 'redirector'}
+VERSION = '2.0.0.0'
+COMPONENTS = {
+    'admin': 'admin',
+    'auth': 'authsvc',
+    'redirector': 'redirector',
+    'relay_server': 'relay_server',
+    'relay_client': 'relay_client',
+}
 CREATE_NO_WINDOW = 0x08000000
 CREATE_SUSPENDED = 0x00000004
 MB_ICONERROR = 0x10
@@ -137,6 +143,16 @@ def run_component(name):
             redirector.run_redirector()
             while True:
                 time.sleep(3600)
+        elif name == 'relay_server':
+            import relay_server
+            relay_server.run_relay_server()
+            while True:
+                time.sleep(3600)
+        elif name == 'relay_client':
+            import relay_client
+            relay_client.run_relay_client()
+            while True:
+                time.sleep(3600)
     except Exception as e:
         log('component %s exited abnormally (silent): %r' % (name, e))
         sys.exit(1)
@@ -198,6 +214,8 @@ def start_components():
     procs['auth'] = _spawn(_component_cmd('auth'), 'auth')
     procs['redirector'] = _spawn(_component_cmd('redirector'), 'redirector')
     procs['gateway'] = _spawn(find_gateway_exe(), 'gateway')
+    procs['relay_server'] = _spawn(_component_cmd('relay_server'), 'relay_server')
+    procs['relay_client'] = _spawn(_component_cmd('relay_client'), 'relay_client')
     return procs
 
 
@@ -219,7 +237,7 @@ def watchdog_loop(auto_open=False):
                 pass
         log('second instance exited')
         return
-    log('PortFleet v%s service started (4 components + watchdog, windowless)' % VERSION)
+    log('PortFleet v%s service started (6 components + watchdog, windowless)' % VERSION)
     try:
         with open(os.path.join(APP_DIR, 'portfleet.pid'), 'w', encoding='utf-8') as f:
             f.write(str(os.getpid()))

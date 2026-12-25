@@ -1,6 +1,6 @@
 # PortFleet
 
-**Universal gateway authentication system for Windows — take over any set of local ports and put one unified login gate in front of them.**
+**Universal gateway authentication and TCP relay system for Windows — take over any set of local ports, put one unified login gate in front of them, and bridge TCP ports between local/LAN hosts with built-in relay server and mapping client.**
 
 🌐 **Website**: [fatfatyoung.github.io/PortFleet](https://fatfatyoung.github.io/PortFleet/) — features, quick start, download and changelog.
 
@@ -21,6 +21,14 @@ One account database, one admin console, one login gate for everything you manag
 - Works for **any number of ports**; HTTP and HTTPS can be mixed in one deployment
 - **WebSocket, uploads, long connections and redirects** all pass through; WS upgrades are authenticated and proxied full-duplex
 - Managed ports can be added or removed at runtime from the admin console — capture rules reload without restarting anything
+
+### TCP port mapping — relay server & mapping client
+
+- **Built-in relay server** (disabled by default): accepts remote mapping clients over plain TCP or TLS (control port default `8024`), manages client credentials (PBKDF2-SHA256 hashed in SQLite), enforces client/visitor IP allowlists and blocklists, and supports per-endpoint **`intranet` / `lan` / `internet`** reach modes alongside the global firewall
+- **Dual forwarding modes per relayed port**:
+  - **Raw TCP relay**: transparent user-space TCP forwarding for SSH, RDP, databases, HTTP, and arbitrary TCP services without driver intervention
+  - **Web sign-in gate**: bridges an HTTP/HTTPS relayed port directly through PortFleet's unified login gate, per-user port ACL, TLS certificates, and access log
+- **Built-in mapping client** (disabled by default): connects out to a remote relay server over TCP/TLS with automatic reconnect, `BUSY` backoff, session generation isolation, live rule updates, and optional real visitor IP injection (`X-Real-Ip` / `X-Forwarded-For` for HTTP, or HAProxy PROXY Protocol v2) when negotiated with a v2 relay server
 
 ### Firewall — blacklist / whitelist
 
@@ -44,7 +52,7 @@ One account database, one admin console, one login gate for everything you manag
 
 - Fixed configurable port, default **`28765`** — `admin_port` changes take effect immediately (hot reload) and roll back automatically if the new port is busy
 - Manage takeover ports (`{name, listen, target, scheme, cert_mode, cert, key}`), users and per-user port ACLs — `target` is optional: leave it empty and the gateway auto-targets `http://<the IP the client used>:<listen>` (it connects back through the same address the client reached, which is what IP-bound sites such as IIS bindings require; if the site only listens on `127.0.0.1`, the gateway detects that and connects there instead; fill it only for advanced setups, e.g. a backend on another host or port). With an explicit `target`, the request's Host header is rewritten to the target's own host name (standard reverse-proxy behavior); with an empty `target`, the Host the client used passes through unchanged
-- **Four tabs** (Status / Ports / Users / Firewall) — visitor & page-view traffic curves with a date-range picker (single-day queries drill down to hourly buckets) and a monthly calendar; the console speaks **English and Simplified Chinese**
+- **Five tabs** (Status / Ports / Port Mapping / Users / Firewall) — visitor & page-view traffic curves with a date-range picker (single-day queries drill down to hourly buckets) and a monthly calendar; the console speaks **English and Simplified Chinese**
 - Change the admin password; monitor gateway / redirector / auth-page status
 - **Per-user online status** (green/red dot) and a "Users online" stat; closing all of a user's tabs disconnects that session immediately (re-verification required)
 - One-click updates with a confirm banner (see **Auto update**)
@@ -254,6 +262,10 @@ PortFleet/
 │   ├── admin.py         # admin console server (Flask + waitress, hot reload)
 │   ├── authsvc.py       # auth page service (rotating random port)
 │   ├── redirector.py    # WinDivert capture + port rewrite (shadow map, checksums)
+│   ├── policy.py        # shared source classification, firewall, and IP list engine
+│   ├── relay_common.py  # shared tunnel framing, TLS, PROXY Protocol, IP injection
+│   ├── relay_server.py  # headless TCP port-mapping relay server
+│   ├── relay_client.py  # headless TCP port-mapping client
 │   ├── certgen.py       # TLS three-cert-mode handling
 │   ├── updater.py       # auto update (digest verify, swap, rollback)
 │   ├── gateway.js       # Node.js auth gateway + authenticated proxy
@@ -320,7 +332,19 @@ The web UI is self-contained: no CDN, no external fonts, no analytics, no third-
 
 ## Changelog
 
-**1.1.2.0 (Latest)**
+**2.0.0.0 (Latest)**
+
+**New features**
+
+- Built-in TCP port-mapping relay server (`relay_server`, disabled by default): accepts remote mapping clients over TCP/TLS, stores client credentials as PBKDF2-SHA256 hashes in SQLite, supports per-control-port and per-mapped-port `intranet` / `lan` / `internet` reach modes and IP allowlists/blocklists, and provides both raw TCP relay and Web sign-in gate forwarding (bridging HTTP/HTTPS relayed ports into PortFleet's unified login gate and per-user port ACL).
+- Built-in TCP port-mapping client (`relay_client`, disabled by default): connects to a remote relay server over TCP/TLS with auto-reconnect, `BUSY` backoff, live rule updates, and optional real visitor IP injection (HTTP `X-Real-Ip`/`X-Forwarded-For` or HAProxy PROXY Protocol v2).
+- New **Port Mapping** tab in the web admin console (bilingual English / Simplified Chinese) for managing relay server settings, relay client credentials, per-port policies, mapping client connection settings, mapping rules, and runtime status/logs.
+
+**Improvements**
+
+- Unified source classification (`local` / `lan` / `internet`), global firewall, and IP list matching into a shared `policy` module used consistently across takeover ports and relay ports, with unified JSONL audit logging.
+
+**1.1.2.0**
 
 **New features**
 

@@ -73,10 +73,17 @@ def assert_bundle_fresh():
         if isinstance(c, types.CodeType) and c.co_name == 'admin_update_install':
             abundle_ln = c.co_firstlineno
     asrc_ln = _def_ln(ast.parse(open(os.path.join(SRC, 'admin.py'), encoding='utf-8').read()), 'admin_update_install')
+    rs_code = marshal.loads(z.extract('relay_server', '.'))
+    rc_code = marshal.loads(z.extract('relay_client', '.'))
+    rs_src_ln = _def_ln(ast.parse(open(os.path.join(SRC, 'relay_server.py'), encoding='utf-8').read()), 'run_relay_server')
+    rc_src_ln = _def_ln(ast.parse(open(os.path.join(SRC, 'relay_client.py'), encoding='utf-8').read()), 'run_relay_client')
+    rs_b_ln = next((c.co_firstlineno for c in rs_code.co_consts if isinstance(c, types.CodeType) and c.co_name == 'run_relay_server'), None)
+    rc_b_ln = next((c.co_firstlineno for c in rc_code.co_consts if isinstance(c, types.CodeType) and c.co_name == 'run_relay_client'), None)
     os.remove(tmp)
     print('freshness: bundle apply_update@%s vs src@%s' % (bundle_ln, src_ln))
     print('freshness: bundle admin_update_install@%s vs src@%s' % (abundle_ln, asrc_ln))
-    if bundle_ln != src_ln or abundle_ln != asrc_ln:
+    print('freshness: bundle relay_server@%s vs src@%s, relay_client@%s vs src@%s' % (rs_b_ln, rs_src_ln, rc_b_ln, rc_src_ln))
+    if bundle_ln != src_ln or abundle_ln != asrc_ln or rs_b_ln != rs_src_ln or rc_b_ln != rc_src_ln:
         print('BUILD FAIL: bundle code is STALE (pyc cache) - clean and rebuild')
         sys.exit(1)
 
@@ -98,7 +105,7 @@ def main():
          '--windows-icon', os.path.join(BASE, 'installer', 'icon.ico'),
          '--windows-title', 'PortFleet',
          '--windows-publisher', 'https://github.com/FatFatYoung',
-         '--windows-version', '1.1.0.0',
+         '--windows-version', '2.0.0.0',
          '--windows-description', 'PortFleet Gateway',
          '--windows-copyright', 'Copyright (c) 2026 FatFatYoung',
          '--outfile', os.path.join(DIST, 'gateway.exe')])
@@ -111,6 +118,8 @@ def main():
          '--paths', SRC,
          '--hidden-import', 'admin', '--hidden-import', 'authsvc', '--hidden-import', 'redirector',
          '--hidden-import', 'certgen', '--hidden-import', 'updater',
+         '--hidden-import', 'policy', '--hidden-import', 'relay_common',
+         '--hidden-import', 'relay_server', '--hidden-import', 'relay_client',
          '--hidden-import', 'cryptography', '--hidden-import', 'waitress', '--hidden-import', 'flask',
          '--add-data', windivert_dll + ';pydivert/windivert_dll',
          os.path.join(SRC, 'launcher.py')])

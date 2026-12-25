@@ -13,6 +13,7 @@ _SRC_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)   # importlib 按文件加载本模块时同目录 accesslog 也要能导入
 from accesslog import write_event, lan_public
+import policy as _policy
 
 _WINERR_EN = {2: 'The system cannot find the file specified',
               5: 'Access is denied',
@@ -71,11 +72,7 @@ _stop = threading.Event()
 # 实测 loopback 只出现在 outbound 阶段），不依赖枚举网卡地址，VPN/多网卡天然正确。
 # 判不准一律归 wan（保守方向）：默认 wan 档 = takeover + 要登录，判错只是多要一次登录，
 # 不会裸奔也不会误封。
-DEFAULT_NET_CLASSES = {
-    'local': ['127.0.0.0/8', '::1/128'],
-    'lan': ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', 'fc00::/7', 'fe80::/10'],
-    'wan': [],
-}
+DEFAULT_NET_CLASSES = _policy.DEFAULT_NET_CLASSES
 _POLICY = {}            # listen(str) -> {'auth', 'scope', 'extra'}
 _NETS = {'local': [], 'lan': [], 'wan': []}
 _class_cache = {}       # (src, dst, listen) -> class，随配置轮询清空
@@ -104,7 +101,7 @@ def _parse_nets(entries, what='net_classes'):
 
 
 # 模块加载即灌标准预设：load_policy 前的判定也有保守正确的行为
-_NETS = {cls: _parse_nets(v) for cls, v in DEFAULT_NET_CLASSES.items()}
+_NETS = _policy.resolve_net_classes()
 
 
 def load_policy(cfg):
@@ -151,16 +148,7 @@ def load_policy(cfg):
 
 def src_class(src, dst, extra=None):
     """来源分类 local > lan > wan（每端口 extra 并入对应档；判不准归 wan）"""
-    try:
-        if src == dst:
-            return 'local'
-        ip = ipaddress.ip_address(src)
-    except Exception:
-        return 'wan'
-    for name in ('local', 'lan'):
-        if any(ip in n for n in _NETS[name]) or any(ip in n for n in (extra or {}).get(name, [])):
-            return name
-    return 'wan'
+    return _policy.src_class(src, dst, _NETS, extra)
 
 
 def _scope_mode(listen, src, dst):
@@ -367,16 +355,7 @@ def firewall_decision(mode, nets, src):
     """全局防火墙判定，返回 (allow, listed)：listed=源 IP 命中名单（单 IP/网段，IPv4/IPv6）。
     off=(True,False)；blacklist=命中拒其余放行；whitelist=命中放行其余一律拒。
     解析不了的源 IP 视为未命中（whitelist 保守拒、blacklist 按"其余放行"放行）。"""
-    if mode == 'off':
-        return True, False
-    try:
-        ip = ipaddress.ip_address(src)
-        listed = any(ip in n for n in nets)
-    except Exception:
-        listed = False
-    if mode == 'blacklist':
-        return (not listed), listed
-    return listed, listed
+    return _policy.firewall_decision(mode, nets, src)
 
 
 def log_firewall_deny(src, listen, mode, listed):
@@ -465,7 +444,7 @@ def cleaner():
 
 
 def run_redirector():
-    _log('PortFleet interception layer started v1.1.0.0')
+    _log('PortFleet interception layer started v2.0.0.0')
     threading.Thread(target=cleaner, daemon=True).start()
     current_sig = None
     win_in = win_out = None

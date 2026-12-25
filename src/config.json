@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0.0",
+  "version": "2.0.0.0",
   "admin_mode": "local",
   "admin_port": 28765,
   "session_hours": 4,
@@ -8,6 +8,35 @@
   "auth_rotate_minutes": 30,
   "ui_lang": "en",
   "gateway_ports": [],
+  "relay_server": {
+    "enabled": false,
+    "control_port": 8024,
+    "reach_mode": "internet",
+    "default_port_reach_mode": "internet",
+    "client_ip_whitelist": "",
+    "client_ip_blacklist": "",
+    "visitor_ip_whitelist": "",
+    "visitor_ip_blacklist": "",
+    "trusted_proxies": "",
+    "tls_enabled": false,
+    "tls_cert_mode": "auto",
+    "tls_certfile": "",
+    "tls_keyfile": "",
+    "max_packet_size": 1048576,
+    "port_policies": {}
+  },
+  "relay_client": {
+    "enabled": false,
+    "server_host": "",
+    "server_port": 8024,
+    "client_id": "",
+    "token": "",
+    "tls_enabled": false,
+    "tls_ca_file": "",
+    "tls_insecure_skip_verify": false,
+    "max_packet_size": 1048576,
+    "rules": []
+  },
   "public_egress_ip": "8.146.228.176",
   "public_egress_ip_auto": "8.146.228.176"
 }

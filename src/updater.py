@@ -23,7 +23,7 @@ BASE_DIR = APP_DIR   # 兼容旧引用
 CONFIG_PATH = os.path.join(SRC_DIR, 'config.json')
 STATE_PATH = os.path.join(SRC_DIR, 'update_state.json')   # 跳过版本 + 升级进度/结果（跨进程、跨重启）
 WORK_DIR = os.path.join(os.environ.get('TEMP') or APP_DIR, 'pf_update')   # 升级工作区（装机目录外）
-VERSION = '1.1.2.0'
+VERSION = '2.0.0.0'
 DEFAULT_REPO = 'FatFatYoung/PortFleet'   # 默认检查仓库（修复：config 没配 update_repo 时短路"未配置"，检查更新永远假报"已是最新"）
 MIRROR_BASE = 'https://fatfatyoung.github.io/PortFleet/'   # 官网镜像兜底（2026-12-13 重申：GitHub 优先、镜像兜底）
 CHECK_CACHE = {'ts': 0, 'result': None}
@@ -37,7 +37,8 @@ HEADROOM = 200 * 1024 * 1024   # 回滚备份所需磁盘余量（既定磁盘�
 KEEP_NAMES = {
     'src/config.json', 'src/gateway.db', 'src/gateway.db-wal', 'src/gateway.db-shm',
     'src/update_state.json', 'src/auth_state.json', 'src/admin_port_state.json',
-    'src/redirector_status.json',
+    'src/redirector_status.json', 'src/relay_server_status.json',
+    'src/relay_client_status.json', 'src/relay_cmd.json',
 }
 
 
