@@ -40,6 +40,7 @@ PROXY_V2_MAX_ADDR_LEN = 4096
 _HTTP_METHODS = (
     b'GET ', b'POST ', b'PUT ', b'DELETE ', b'HEAD ', b'OPTIONS ',
     b'PATCH ', b'CONNECT ', b'TRACE ', b'PROPFIND ', b'MKCOL ',
+    b'PROPPATCH ', b'MOVE ', b'COPY ', b'LOCK ', b'UNLOCK ',
 )
 _STRIP_HTTP_IP_HEADERS = (
     b'x-real-ip:',
@@ -238,17 +239,14 @@ def parse_http_request_info(first_data):
     """Extract (method, host, path) from the first bytes of an HTTP request (aligned with v1 server)."""
     if not first_data:
         return '', '', ''
-    methods = (
-        b'GET ', b'POST ', b'PUT ', b'DELETE ', b'HEAD ', b'OPTIONS ',
-        b'PATCH ', b'CONNECT ', b'TRACE ', b'PROPFIND ', b'MKCOL ',
-    )
-    if not first_data.startswith(methods):
-        return '', '', ''
     try:
         text = first_data.decode('utf-8', errors='ignore')
         lines = text.split('\r\n')
         parts = lines[0].split(' ')
-        if len(parts) < 2:
+        if len(parts) < 2 or not parts[0]:
+            return '', '', ''
+        method_b = (parts[0] + ' ').encode('ascii', errors='ignore')
+        if method_b not in _HTTP_METHODS:
             return '', '', ''
         http_method, http_path = parts[0], parts[1]
         http_host = ''
@@ -261,6 +259,221 @@ def parse_http_request_info(first_data):
         return http_method, http_host, http_path
     except Exception:
         return '', '', ''
+
+
+def _extract_http_proxy_ip_from_headers(headers_text, peer_ip, trusted, trusted_proxies):
+    peer_norm = policy.normalize_ip(peer_ip) or 'unknown'
+    if not trusted or not headers_text:
+        return peer_norm
+    if trusted_proxies and trusted_proxies not in ('127.0.0.1', '127.0.0.1,::1', '::1'):
+        norm_p = policy.normalize_ip(peer_norm)
+        if norm_p not in ('127.0.0.1', '::1') and not policy.ip_list_allowed(norm_p, whitelist=trusted_proxies):
+            return peer_norm
+    try:
+        headers = {}
+        for line in headers_text.split('\r\n')[1:]:
+            if not line:
+                break
+            colon = line.find(':')
+            if colon > 0:
+                key = line[:colon].strip().lower() + ':'
+                if key not in headers:
+                    headers[key] = line[colon + 1:].strip()
+        for hk in ('x-real-ip:', 'cf-connecting-ip:', 'true-client-ip:', 'x-forwarded-for:'):
+            val = headers.get(hk, '')
+            if not val:
+                continue
+            if hk == 'x-forwarded-for:':
+                for hop in val.split(','):
+                    cand = policy.normalize_ip(hop)
+                    if cand:
+                        __import__('ipaddress').ip_address(cand)
+                        return cand
+            else:
+                cand = policy.normalize_ip(val)
+                if cand:
+                    __import__('ipaddress').ip_address(cand)
+                    return cand
+    except Exception:
+        pass
+    return peer_norm
+
+
+class HttpRequestStreamParser:
+    """Incremental, zero-intrusion HTTP/1.x request parser for keep-alive TCP streams.
+
+    Parses every sequential HTTP request (including GET/POST/PUT/DELETE, Content-Length bodies,
+    and chunked transfer encoding) carried over a single persistent TCP connection without
+    altering a single byte of forwarded payload. Non-HTTP streams (SSH/RDP/MySQL/TLS) disable
+    themselves immediately on the first non-HTTP bytes.
+    """
+    MAX_HEADER_BUF = 65536
+
+    def __init__(self, peer_ip, trusted_proxies='', trusted=True):
+        self.peer_ip = policy.normalize_ip(peer_ip) or 'unknown'
+        self.trusted_proxies = trusted_proxies
+        self.trusted = trusted
+        self.enabled = True
+        self.saw_http = False
+        self._state = 'START'  # START | HEADERS | BODY | CHUNK_SIZE | CHUNK_DATA | CHUNK_CRLF
+        self._buf = b''
+        self._body_rem = 0
+        self._chunk_rem = 0
+
+    def _looks_like_http_prefix(self, data):
+        # True if data is a prefix of any known HTTP method, or starts with a known HTTP method
+        for m in _HTTP_METHODS:
+            if data.startswith(m) or (len(data) < len(m) and m.startswith(data)):
+                return True
+        return False
+
+    def _looks_like_http_start(self, data):
+        for m in _HTTP_METHODS:
+            if data.startswith(m):
+                return True
+        return False
+
+    def feed(self, chunk):
+        """Feed an inbound TCP chunk; returns list of dicts: {method, host, path, client_ip}."""
+        if not chunk or not self.enabled:
+            return []
+        out = []
+        self._buf += chunk
+        while self._buf and self.enabled:
+            if self._state == 'BODY':
+                take = min(len(self._buf), self._body_rem)
+                self._buf = self._buf[take:]
+                self._body_rem -= take
+                if self._body_rem <= 0:
+                    self._body_rem = 0
+                    self._state = 'START'
+                continue
+
+            if self._state == 'CHUNK_SIZE':
+                idx = self._buf.find(b'\r\n')
+                if idx < 0:
+                    if len(self._buf) > 256:
+                        self._buf = b''
+                    break
+                line = self._buf[:idx].split(b';', 1)[0].strip()
+                self._buf = self._buf[idx + 2:]
+                try:
+                    sz = int(line, 16)
+                except ValueError:
+                    self._state = 'START'
+                    continue
+                if sz == 0:
+                    self._state = 'START'
+                else:
+                    self._chunk_rem = sz
+                    self._state = 'CHUNK_DATA'
+                continue
+
+            if self._state == 'CHUNK_DATA':
+                take = min(len(self._buf), self._chunk_rem)
+                self._buf = self._buf[take:]
+                self._chunk_rem -= take
+                if self._chunk_rem <= 0:
+                    self._chunk_rem = 0
+                    self._state = 'CHUNK_CRLF'
+                continue
+
+            if self._state == 'CHUNK_CRLF':
+                if len(self._buf) < 2:
+                    break
+                if self._buf.startswith(b'\r\n'):
+                    self._buf = self._buf[2:]
+                else:
+                    idx = self._buf.find(b'\n')
+                    self._buf = self._buf[idx + 1:] if idx >= 0 else b''
+                self._state = 'CHUNK_SIZE'
+                continue
+
+            if self._state == 'START':
+                # Skip leading CRLF between pipelined/keep-alive requests
+                if self.saw_http:
+                    while self._buf.startswith((b'\r', b'\n')):
+                        self._buf = self._buf[1:]
+                    if not self._buf:
+                        break
+                if not self._looks_like_http_prefix(self._buf):
+                    self.enabled = False
+                    self._buf = b''
+                    break
+                if not self._looks_like_http_start(self._buf):
+                    if len(self._buf) > 16:
+                        self.enabled = False
+                        self._buf = b''
+                    break
+                self._state = 'HEADERS'
+                continue
+
+            if self._state == 'HEADERS':
+                sep = self._buf.find(b'\r\n\r\n')
+                if sep < 0:
+                    if len(self._buf) > self.MAX_HEADER_BUF:
+                        # Oversized non-standard header; reset cleanly
+                        self._buf = b''
+                        self._state = 'START'
+                    break
+                raw_head = self._buf[:sep]
+                self._buf = self._buf[sep + 4:]
+                try:
+                    text = raw_head.decode('utf-8', errors='ignore')
+                except Exception:
+                    text = ''
+                lines = text.split('\r\n')
+                parts = lines[0].split(' ') if lines else []
+                if len(parts) < 2 or not parts[0]:
+                    self._state = 'START'
+                    continue
+                http_method = parts[0]
+                http_path = parts[1]
+                http_host = ''
+                content_len = 0
+                is_chunked = False
+                for ln in lines[1:]:
+                    if not ln:
+                        continue
+                    colon = ln.find(':')
+                    if colon <= 0:
+                        continue
+                    k = ln[:colon].strip().lower()
+                    v = ln[colon + 1:].strip()
+                    if k == 'host':
+                        http_host = v
+                    elif k == 'content-length':
+                        try:
+                            content_len = max(0, int(v.split(',')[0].strip()))
+                        except ValueError:
+                            content_len = 0
+                    elif k == 'transfer-encoding' and 'chunked' in v.lower():
+                        is_chunked = True
+                # Verify HTTP/x.x on request line to avoid false positives on custom TCP protocols
+                if len(parts) >= 3 and not parts[2].upper().startswith('HTTP/'):
+                    if not self.saw_http:
+                        self.enabled = False
+                        self._buf = b''
+                        break
+                    self._state = 'START'
+                    continue
+                self.saw_http = True
+                req_ip = _extract_http_proxy_ip_from_headers(text, self.peer_ip, self.trusted, self.trusted_proxies)
+                out.append({
+                    'method': http_method,
+                    'host': http_host,
+                    'path': http_path,
+                    'client_ip': req_ip,
+                })
+                if is_chunked:
+                    self._state = 'CHUNK_SIZE'
+                elif content_len > 0:
+                    self._body_rem = content_len
+                    self._state = 'BODY'
+                else:
+                    self._state = 'START'
+                continue
+        return out
 
 
 def read_relay_log_lines(target, date_str='', max_lines=400):

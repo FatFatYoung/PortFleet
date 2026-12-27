@@ -775,7 +775,7 @@ const I18N = {
     'itab_online': 'Online Clients', 'itab_clients': 'Client Management', 'itab_ports': 'Mapped Ports', 'itab_visitors': 'Visitor Log', 'itab_settings': 'Server Settings',
     'btn_clear_display': 'Clear display', 'vis_allowed': 'Allowed', 'vis_blocked': 'Blocked',
     'vis_stats_fmt': 'Blocked: {b} | Allowed: {a}', 'vis_allow_tag': '[ALLOW]', 'vis_block_tag': '[BLOCK]', 'vis_empty': 'No records for this date',
-    'toast_log_cleared': 'Log cleared',
+    'toast_log_cleared': 'Display cleared (local log preserved)',
     'btn_start_server': 'Start server', 'btn_stop_server': 'Stop server', 'btn_refresh': 'Refresh', 'btn_clear_log': 'Clear', 'btn_today': 'Today',
     'btn_add_relay_client': 'Add client', 'btn_save_settings': 'Save settings', 'btn_save_cfg': 'Save config', 'btn_connect': 'Connect', 'btn_disconnect': 'Disconnect',
     'btn_copy_token': 'Copy token', 'toast_token_copied': 'Token copied',
@@ -885,7 +885,7 @@ const I18N = {
     'itab_online': '在线客户端', 'itab_clients': '客户端管理', 'itab_ports': '映射端口', 'itab_visitors': '访客日志', 'itab_settings': '服务端设置',
     'btn_clear_display': '清空显示', 'vis_allowed': '放行记录', 'vis_blocked': '拦截记录',
     'vis_stats_fmt': '已拦截: {b} | 已放行: {a}', 'vis_allow_tag': '[放行]', 'vis_block_tag': '[拦截]', 'vis_empty': '当日暂无访客记录',
-    'toast_log_cleared': '日志已清空',
+    'toast_log_cleared': '已清空界面显示（本地日志已保留）',
     'btn_start_server': '启动服务端', 'btn_stop_server': '停止服务端', 'btn_refresh': '刷新', 'btn_clear_log': '清空', 'btn_today': '今天',
     'btn_add_relay_client': '添加客户端', 'btn_save_settings': '保存设置', 'btn_save_cfg': '保存配置', 'btn_connect': '连接', 'btn_disconnect': '断开',
     'btn_copy_token': '复制 Token', 'toast_token_copied': 'Token 已复制',
@@ -1695,8 +1695,14 @@ let _rmLogDate = '';
 let _rsVisDate = '';
 let _rsSrvLogTab = 'runtime';
 let _rsVisSub = 'allowed';
+let _rsVisRawAllowed = [];
+let _rsVisRawBlocked = [];
 let _rsVisAllowed = [];
 let _rsVisBlocked = [];
+let _visClearCursor = {};
+let _rsRawLogAll = null;
+let _rmRawLogAll = null;
+let _logClearCursor = { server: {}, client: {} };
 let _rsLogLines = null;
 let _rmLogLines = null;
 let _relaySub = 'server';
@@ -1725,11 +1731,69 @@ function ensureLogDateInit() {
   if (vi && !vi.value) vi.value = _rsVisDate;
 }
 
+function lineTsOf(ln) {
+  const m = String(ln || '').match(/^(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})/);
+  return m ? m[1] : '';
+}
+
+function buildLineCursor(allLines) {
+  const arr = allLines || [];
+  if (!arr.length) return { count: 0, lastLine: '', lastTs: '' };
+  const lastLine = arr[arr.length - 1] || '';
+  return { count: arr.length, lastLine: lastLine, lastTs: lineTsOf(lastLine) };
+}
+
+function applyLogClearCursor(target, dateStr, allLines) {
+  const cur = (_logClearCursor[target] && _logClearCursor[target][dateStr]) || null;
+  if (!cur) return allLines;
+  if (!allLines.length) return [];
+  if (cur.count <= 0) return allLines;
+  if (allLines.length >= cur.count && allLines[cur.count - 1] === cur.lastLine) {
+    return allLines.slice(cur.count);
+  }
+  if (cur.lastTs) {
+    return allLines.filter(ln => {
+      const ts = lineTsOf(ln);
+      return !ts || ts > cur.lastTs;
+    });
+  }
+  return [];
+}
+
+function visEntryKey(e) {
+  if (!e) return '';
+  return [e.ts || '', e.action || '', e.ip || '', e.port || 0, e.public_port || 0, e.method || '', e.path || '', e.reason || ''].join('|');
+}
+
+function buildVisCursor(allowedAll, blockedAll) {
+  const a = allowedAll || [], b = blockedAll || [];
+  const al = a.length ? a[a.length - 1] : null;
+  const bl = b.length ? b[b.length - 1] : null;
+  return {
+    allowCount: a.length,
+    allowLastKey: visEntryKey(al),
+    allowLastTs: al ? (al.ts || '') : '',
+    blockCount: b.length,
+    blockLastKey: visEntryKey(bl),
+    blockLastTs: bl ? (bl.ts || '') : '',
+  };
+}
+
+function applyVisClearListCursor(allList, count, lastKey, lastTs) {
+  if (!allList.length) return [];
+  if (!count || count <= 0) return allList;
+  if (allList.length >= count && visEntryKey(allList[count - 1]) === lastKey) {
+    return allList.slice(count);
+  }
+  if (lastTs) {
+    return allList.filter(e => !e.ts || e.ts > lastTs);
+  }
+  return [];
+}
+
 function renderLogBox(elId, lines, dateStr, fallbackLines) {
   const el = $(elId);
   if (!el) return;
-  // Only fall back to in-memory status lines BEFORE the first API response arrives (lines === null).
-  // Once the API returns (even an empty array after Clear), strictly trust the disk log so cleared logs never reappear.
   const arr = (lines !== null && lines !== undefined)
     ? lines
     : ((dateStr === todayStr() && fallbackLines && fallbackLines.length) ? fallbackLines : []);
@@ -1745,13 +1809,17 @@ async function loadRelayLogs(target) {
   const d = (inp && inp.value) ? inp.value : (isSrv ? _rsLogDate : _rmLogDate);
   if (isSrv) _rsLogDate = d; else _rmLogDate = d;
   try {
-    const r = await api('/api/admin/relay-logs?target=' + target + '&date=' + encodeURIComponent(d) + '&lines=400');
+    const r = await api('/api/admin/relay-logs?target=' + target + '&date=' + encodeURIComponent(d) + '&lines=500');
     if (r && r.ok) {
+      const allLines = r.logs || [];
+      const visLines = applyLogClearCursor(target, d, allLines);
       if (isSrv) {
-        _rsLogLines = r.logs || [];
+        _rsRawLogAll = allLines;
+        _rsLogLines = visLines;
         renderLogBox('rs-logs', _rsLogLines, d, null);
       } else {
-        _rmLogLines = r.logs || [];
+        _rmRawLogAll = allLines;
+        _rmLogLines = visLines;
         renderLogBox('rm-logs', _rmLogLines, d, null);
       }
     }
@@ -1847,8 +1915,16 @@ async function loadRelayVisitors(force) {
   try {
     const r = await api('/api/admin/relay-visitors?date=' + encodeURIComponent(d) + '&lines=500');
     if (r && r.ok) {
-      _rsVisAllowed = r.allowed || [];
-      _rsVisBlocked = r.blocked || [];
+      _rsVisRawAllowed = r.allowed || [];
+      _rsVisRawBlocked = r.blocked || [];
+      const cur = _visClearCursor[d] || null;
+      if (cur) {
+        _rsVisAllowed = applyVisClearListCursor(_rsVisRawAllowed, cur.allowCount, cur.allowLastKey, cur.allowLastTs);
+        _rsVisBlocked = applyVisClearListCursor(_rsVisRawBlocked, cur.blockCount, cur.blockLastKey, cur.blockLastTs);
+      } else {
+        _rsVisAllowed = _rsVisRawAllowed;
+        _rsVisBlocked = _rsVisRawBlocked;
+      }
       renderRelayVisitors();
     }
   } catch (e) {}
@@ -1869,11 +1945,13 @@ function setRelayVisToday() {
 async function clearRelayVisitors() {
   ensureLogDateInit();
   const d = _rsVisDate || todayStr();
+  // Record UI display cursor only; NEVER delete or truncate local archived visitor log on disk.
+  _visClearCursor[d] = buildVisCursor(_rsVisRawAllowed, _rsVisRawBlocked);
   _rsVisAllowed = [];
   _rsVisBlocked = [];
   renderRelayVisitors();
-  const r = await api('/api/admin/relay-visitors-clear', {date: d});
-  if (r && r.ok) toast(t('toast_log_cleared'));
+  api('/api/admin/relay-visitors-clear', {date: d})['catch'](function () {});
+  toast(t('toast_log_cleared'));
 }
 
 function reachLabel(m) {
@@ -2054,19 +2132,23 @@ async function toggleRelayServer() {
 async function clearRelayServerLogs() {
   ensureLogDateInit();
   const d = _rsLogDate || todayStr();
+  // Record UI display cursor only; NEVER delete or truncate local archived runtime log on disk.
+  _logClearCursor.server[d] = buildLineCursor(_rsRawLogAll || _rsLogLines || []);
   _rsLogLines = [];
-  $('rs-logs').textContent = t('no_server_logs', {d: d});
-  const r = await api('/api/admin/relay-server', {action: 'clear_logs', date: d});
-  if (r && r.ok) toast(t('toast_log_cleared'));
+  renderLogBox('rs-logs', [], d, null);
+  api('/api/admin/relay-server', {action: 'clear_logs'})['catch'](function () {});
+  toast(t('toast_log_cleared'));
 }
 
 async function clearRelayClientLogs() {
   ensureLogDateInit();
   const d = _rmLogDate || todayStr();
+  // Record UI display cursor only; NEVER delete or truncate local archived runtime log on disk.
+  _logClearCursor.client[d] = buildLineCursor(_rmRawLogAll || _rmLogLines || []);
   _rmLogLines = [];
-  $('rm-logs').textContent = t('no_server_logs', {d: d});
-  const r = await api('/api/admin/relay-client', {action: 'clear_logs', date: d});
-  if (r && r.ok) toast(t('toast_log_cleared'));
+  renderLogBox('rm-logs', [], d, null);
+  api('/api/admin/relay-client', {action: 'clear_logs'})['catch'](function () {});
+  toast(t('toast_log_cleared'));
 }
 
 async function saveRelayServer() {

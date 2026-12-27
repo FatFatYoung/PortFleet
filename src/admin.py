@@ -1724,9 +1724,8 @@ def admin_relay_server():
         return jsonify(ok=True)
 
     if action == 'clear_logs':
-        d = str(data.get('date') or '').strip() or time.strftime('%Y-%m-%d')
-        _rc.clear_relay_log_file('server', d)
-        send_relay_cmd('server', 'clear_logs', date=d)
+        # Clear in-memory ring only; preserve local archived daily log files on disk.
+        send_relay_cmd('server', 'clear_logs')
         return jsonify(ok=True)
 
     if action == 'toggle':
@@ -2008,9 +2007,8 @@ def admin_relay_client():
         return jsonify(ok=True)
 
     if action == 'clear_logs':
-        d = str(data.get('date') or '').strip() or time.strftime('%Y-%m-%d')
-        _rc.clear_relay_log_file('client', d)
-        send_relay_cmd('client', 'clear_logs', date=d)
+        # Clear in-memory ring only; preserve local archived daily log files on disk.
+        send_relay_cmd('client', 'clear_logs')
         return jsonify(ok=True)
 
     if action == 'toggle':
@@ -2165,16 +2163,15 @@ def admin_relay_visitors():
 
 @app.route('/api/admin/relay-visitors-clear', methods=['POST'])
 def admin_relay_visitors_clear():
-    """Truncate the isolated daily relay visitor log file for the requested date."""
+    """UI clear-display acknowledgement; preserves all local archived visitor log files on disk."""
     if not require_admin():
         return jsonify(ok=False, error='unauthorized'), 401
     data = request.get_json(force=True, silent=True) or {}
     d = str(data.get('date') or '').strip() or time.strftime('%Y-%m-%d')
     if not __import__('re').match(r'^\d{4}-\d{2}-\d{2}$', d):
         return jsonify(ok=False, error=T('日期格式错误', 'Invalid date format.')), 400
-    ok = _rc.clear_relay_visitor_log_file(d)
-    admin_audit('relay_visitors_clear', target=d, ok=ok)
-    return jsonify(ok=bool(ok), date=d)
+    admin_audit('relay_visitors_clear_ui', target=d, ok=True)
+    return jsonify(ok=True, date=d)
 
 
 def clear_all_sessions(db):

@@ -38,7 +38,7 @@ BRIDGE_PORT_MIN = 48000
 BRIDGE_PORT_MAX = 49151
 _CMD_SCAN_INTERVAL = 1.0
 _STATUS_INTERVAL = 3.0
-_FIRST_BYTE_PROBE_TIMEOUT = 0.05
+_FIRST_BYTE_PROBE_TIMEOUT = 0.25
 _FIRST_BYTE_MAX = 8192
 
 _conn_id_seq = itertools.count(1)
@@ -1057,6 +1057,7 @@ class RelayServerEngine:
         tport = int(rule['target_port'])
         rs = self.rs_cfg
         trusted_proxies = str(rs.get('trusted_proxies') or '')
+        visitor_ip = resolved_ip or peer_ip
 
         # Brief non-blocking peek so SSH/MySQL server-first-banner protocols never stall,
         # while HTTP / PROXY Protocol client-first packets are captured immediately for real-IP & HTTP logging.
@@ -1086,7 +1087,6 @@ class RelayServerEngine:
                     pass
                 return
 
-        visitor_ip = resolved_ip or peer_ip
         proxy_parsed = False
         if not skip_policy:
             if first_data:
@@ -1156,14 +1156,46 @@ class RelayServerEngine:
                 pass
             return
 
-        http_method, http_host, http_path = rc.parse_http_request_info(first_data)
         target_str = '%s:%d' % (thost, tport)
-        # Record visitor & optional HTTP request ONLY in isolated relay-visitors-YYYY-MM-DD.log (never mixed into runtime log)
-        self._record_visitor(
-            'allow', ip=visitor_ip, port=peer_port, public_port=pport,
-            client_id=sess.client_id, target=target_str,
-            method=http_method, host=http_host, path=http_path,
+        req_logger = rc.HttpRequestStreamParser(
+            peer_ip=visitor_ip,
+            trusted_proxies=(trusted_proxies or '127.0.0.1,::1') if skip_policy else trusted_proxies,
+            trusted=(not proxy_parsed),
         )
+        logged_any_http = False
+        logged_conn_open = False
+
+        def _emit_http_entries(entries):
+            nonlocal logged_any_http, logged_conn_open
+            for ent in entries:
+                logged_any_http = True
+                logged_conn_open = True
+                ent_ip = ent.get('client_ip') or visitor_ip
+                self._record_visitor(
+                    'allow', ip=ent_ip, port=peer_port, public_port=pport,
+                    client_id=sess.client_id, target=target_str,
+                    method=ent.get('method', ''), host=ent.get('host', ''), path=ent.get('path', ''),
+                )
+
+        if first_data:
+            entries = req_logger.feed(first_data)
+            if entries:
+                _emit_http_entries(entries)
+            elif not (req_logger.enabled and req_logger._buf):
+                # Non-HTTP TCP stream (SSH/RDP/MySQL/etc.): log stream open once
+                logged_conn_open = True
+                self._record_visitor(
+                    'allow', ip=visitor_ip, port=peer_port, public_port=pport,
+                    client_id=sess.client_id, target=target_str,
+                )
+        else:
+            # First bytes didn't arrive within probe window: log base connect, and still capture
+            # every HTTP request (including keep-alive subsequent requests) as chunks arrive.
+            logged_conn_open = True
+            self._record_visitor(
+                'allow', ip=visitor_ip, port=peer_port, public_port=pport,
+                client_id=sess.client_id, target=target_str,
+            )
 
         async def visitor_to_client():
             try:
@@ -1173,6 +1205,10 @@ class RelayServerEngine:
                     chunk = await reader.read(8192)
                     if not chunk:
                         break
+                    if req_logger.enabled:
+                        entries = req_logger.feed(chunk)
+                        if entries:
+                            _emit_http_entries(entries)
                     self.total_tx += len(chunk)
                     await sess.send_stream(sid, chunk)
             except Exception:
@@ -1247,9 +1283,8 @@ class RelayServerEngine:
                 await self._reconcile_client_listeners(sess)
             await self._sync_gateway_ports()
         elif action == 'clear_logs':
-            d = str(cmd.get('date') or '').strip() or time.strftime('%Y-%m-%d')
+            # Clear only in-memory display ring; never delete local archived log files on disk.
             self.ring_logs.clear()
-            rc.clear_relay_log_file('server', d)
             self._write_status(force=True)
 
     def _write_status(self, force=False):
