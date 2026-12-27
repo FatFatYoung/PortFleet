@@ -1060,7 +1060,9 @@ class RelayClientEngine:
                         await self._apply_config(rc.load_config(), force_reconnect=True)
                         self._write_status(force=True)
                     elif act == 'clear_logs':
+                        d = str(cmd.get('date') or '').strip() or time.strftime('%Y-%m-%d')
                         self.ring_logs.clear()
+                        rc.clear_relay_log_file('client', d)
                         self._write_status(force=True)
                 elif mtime != self.last_cfg_mtime:
                     self.last_cfg_mtime = mtime

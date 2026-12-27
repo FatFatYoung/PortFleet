@@ -50,7 +50,15 @@
   button.orange { background:#d97706; }
   button.orange:hover { background:#b45309; }
   .relay-split { display:grid; grid-template-columns:minmax(0, 1.48fr) minmax(320px, 1fr); gap:18px; align-items:stretch; }
-  @media (max-width:980px) { .relay-split { grid-template-columns:1fr; } }
+  .relay-stack { display:flex; flex-direction:column; gap:16px; }
+  .cli-top-grid { display:grid; grid-template-columns:minmax(0, 1.05fr) minmax(0, 1.15fr); gap:16px; align-items:stretch; }
+  @media (max-width:980px) { .relay-split, .cli-top-grid { grid-template-columns:1fr; } }
+  .bottom-log-box { background:#090f1d; border:1px solid #283548; border-radius:8px; padding:12px; overflow:auto; font-family:Consolas,monospace; font-size:12px; line-height:1.6; color:#cbd5e1; white-space:pre-wrap; word-break:break-all; min-height:240px; max-height:420px; margin:0; }
+  .bottom-vis-box { background:#090f1d; border:1px solid #283548; border-radius:8px; padding:10px 12px; overflow:auto; font-family:Consolas,monospace; font-size:12px; line-height:1.65; min-height:220px; max-height:360px; }
+  .log-topbar { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px; border-bottom:1px solid #334155; padding-bottom:8px; }
+  .log-tabs { display:flex; gap:6px; }
+  .log-tabs a { padding:7px 14px; font-size:13px; border-radius:6px; background:#0f172a; border:1px solid #334155; color:#94a3b8; cursor:pointer; text-decoration:none; }
+  .log-tabs a.on { color:#fff; background:#0284c7; border-color:#38bdf8; font-weight:bold; }
   .inner-tabs { display:flex; gap:6px; border-bottom:1px solid #334155; margin:-4px 0 14px; flex-wrap:wrap; }
   .inner-tabs a { padding:8px 14px; font-size:13px; color:#94a3b8; cursor:pointer; text-decoration:none; border-bottom:2px solid transparent; }
   .inner-tabs a.on { color:#38bdf8; font-weight:bold; border-bottom-color:#38bdf8; }
@@ -58,7 +66,6 @@
   .vis-subtabs { display:flex; gap:6px; margin-bottom:8px; }
   .vis-subtabs a { padding:5px 12px; font-size:12px; border-radius:6px; background:#0f172a; border:1px solid #334155; color:#94a3b8; cursor:pointer; text-decoration:none; }
   .vis-subtabs a.on { color:#fff; background:#334155; border-color:#38bdf8; font-weight:bold; }
-  .vis-box { background:#090f1d; border:1px solid #283548; border-radius:8px; padding:10px 12px; height:355px; overflow:auto; font-family:Consolas,monospace; font-size:12px; line-height:1.65; }
   .vis-line-allow { color:#4ade80; }
   .vis-line-deny { color:#f87171; }
   .vis-ts { color:#94a3b8; }
@@ -351,14 +358,13 @@
         </div>
       </div>
 
-      <div class="relay-split">
-        <!-- 左侧管理区：4 个子页签 -->
+      <div class="relay-stack">
+        <!-- 上半区：服务端管理面板（4 个子页签） -->
         <div class="panel">
           <div class="inner-tabs">
             <a id="rs-tab-online" class="on" onclick="showRsTab('online')" data-i18n="itab_online">在线客户端</a>
             <a id="rs-tab-clients" onclick="showRsTab('clients')" data-i18n="itab_clients">客户端管理</a>
             <a id="rs-tab-ports" onclick="showRsTab('ports')" data-i18n="itab_ports">映射端口</a>
-            <a id="rs-tab-visitors" onclick="showRsTab('visitors')" data-i18n="itab_visitors">访客日志</a>
             <a id="rs-tab-settings" onclick="showRsTab('settings')" data-i18n="itab_settings">服务端设置</a>
           </div>
 
@@ -412,26 +418,7 @@
             <div class="muted" data-i18n="hint_relay_ports">纯 TCP 透传适用于 SSH/RDP/数据库/任意 TCP；Web 登录认证适用于 HTTP/HTTPS 穿透，启用后将自动接入 PortFleet 统一登录门与「端口管理 → 用户 ACL」。</div>
           </div>
 
-          <!-- 服务端子页 4：访客日志（对齐经典双子页签：放行记录 / 拦截记录，独立于接管端口日志） -->
-          <div id="rs-pane-visitors" class="rs-pane" style="display:none">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-              <div style="font-size:13px;color:#cbd5e1" id="rs-vis-stats">-</div>
-              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                <input type="date" id="rs-vis-date" onchange="onRelayVisDateChange()">
-                <button class="ghost" style="padding:4px 10px;font-size:12px" onclick="setRelayVisToday()" data-i18n="btn_today">今天</button>
-                <button class="ghost" style="padding:4px 10px;font-size:12px" onclick="loadRelayVisitors()" data-i18n="btn_refresh">刷新</button>
-                <button class="red" style="padding:4px 10px;font-size:12px" onclick="clearRelayVisitorDisplay()" data-i18n="btn_clear_display">清空显示</button>
-              </div>
-            </div>
-            <div class="vis-subtabs">
-              <a id="vis-tab-allowed" class="on" onclick="showVisSub('allowed')" data-i18n="vis_allowed">放行记录 (0)</a>
-              <a id="vis-tab-blocked" onclick="showVisSub('blocked')" data-i18n="vis_blocked">拦截记录 (0)</a>
-            </div>
-            <div id="rs-vis-allowed-box" class="vis-box"></div>
-            <div id="rs-vis-blocked-box" class="vis-box" style="display:none"></div>
-          </div>
-
-          <!-- 服务端子页 5：服务端设置 -->
+          <!-- 服务端子页 4：服务端设置 -->
           <div id="rs-pane-settings" class="rs-pane" style="display:none">
             <div class="form-grid">
               <label class="fk" data-i18n="rs_ctrl_port">控制端口</label>
@@ -495,23 +482,49 @@
           </div>
         </div>
 
-        <!-- 右侧实时运行日志 -->
-        <div class="panel log-panel">
-          <div class="log-head" style="flex-wrap:wrap">
-            <h2 data-i18n="rs_logs_title">运行日志</h2>
-            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <!-- 下半区：通栏日志面板（运行日志 / 访客日志 标签切换） -->
+        <div class="panel">
+          <div class="log-topbar">
+            <div class="log-tabs">
+              <a id="srvlog-tab-runtime" class="on" onclick="showSrvLogTab('runtime')" data-i18n="rs_logs_title">运行日志</a>
+              <a id="srvlog-tab-visitors" onclick="showSrvLogTab('visitors')" data-i18n="itab_visitors">访客日志</a>
+            </div>
+            <!-- 运行日志工具栏 -->
+            <div id="srvlog-tools-runtime" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
               <input type="date" id="rs-log-date" onchange="onRelayLogDateChange('server')">
               <button class="ghost" style="padding:5px 10px;font-size:12px" onclick="setRelayLogToday('server')" data-i18n="btn_today">今天</button>
               <button class="ghost" style="padding:5px 10px;font-size:12px" onclick="loadRelayLogs('server')" data-i18n="btn_refresh">刷新</button>
               <button class="red" style="padding:5px 10px;font-size:12px" onclick="clearRelayServerLogs()" data-i18n="btn_clear_log">清空</button>
             </div>
+            <!-- 访客日志工具栏 -->
+            <div id="srvlog-tools-visitors" style="display:none;gap:6px;align-items:center;flex-wrap:wrap">
+              <input type="date" id="rs-vis-date" onchange="onRelayVisDateChange()">
+              <button class="ghost" style="padding:5px 10px;font-size:12px" onclick="setRelayVisToday()" data-i18n="btn_today">今天</button>
+              <button class="ghost" style="padding:5px 10px;font-size:12px" onclick="loadRelayVisitors(true)" data-i18n="btn_refresh">刷新</button>
+              <button class="red" style="padding:5px 10px;font-size:12px" onclick="clearRelayVisitors()" data-i18n="btn_clear_log">清空</button>
+            </div>
           </div>
-          <pre id="rs-logs" class="log-box">-</pre>
+          <!-- 运行日志内容 -->
+          <div id="srvlog-pane-runtime">
+            <pre id="rs-logs" class="bottom-log-box">-</pre>
+          </div>
+          <!-- 访客日志内容（统计条 + 放行/拦截子标签） -->
+          <div id="srvlog-pane-visitors" style="display:none">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              <div style="font-size:13px;color:#cbd5e1" id="rs-vis-stats">-</div>
+              <div class="vis-subtabs" style="margin:0">
+                <a id="vis-tab-allowed" class="on" onclick="showVisSub('allowed')" data-i18n="vis_allowed">放行记录 (0)</a>
+                <a id="vis-tab-blocked" onclick="showVisSub('blocked')" data-i18n="vis_blocked">拦截记录 (0)</a>
+              </div>
+            </div>
+            <div id="rs-vis-allowed-box" class="bottom-vis-box"></div>
+            <div id="rs-vis-blocked-box" class="bottom-vis-box" style="display:none"></div>
+          </div>
         </div>
       </div>
     </div>
 
-    <!-- ===== 二级页 2：映射客户端（顶栏主控 + 左配置与规则 + 右连接日志） ===== -->
+    <!-- ===== 二级页 2：映射客户端（顶栏主控 + 上左配置右规则 + 下通栏连接日志） ===== -->
     <div id="subview-client" class="subview" style="display:none">
       <div class="ctrlbar">
         <div class="ctrlbar-left">
@@ -527,9 +540,9 @@
         </div>
       </div>
 
-      <div class="relay-split" style="grid-template-columns:minmax(0, 1.18fr) minmax(340px, 1fr)">
-        <!-- 左侧：连接配置 + 映射规则 -->
-        <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="relay-stack">
+        <!-- 上半区：左连接配置 + 右映射规则 -->
+        <div class="cli-top-grid">
           <div class="panel">
             <h2 data-i18n="sec_conn_cfg">连接配置</h2>
             <div class="form-grid">
@@ -591,10 +604,10 @@
           </div>
         </div>
 
-        <!-- 右侧实时连接日志 -->
-        <div class="panel log-panel">
-          <div class="log-head" style="flex-wrap:wrap">
-            <h2 data-i18n="rm_logs_title">连接日志</h2>
+        <!-- 下半区：通栏满宽连接日志 -->
+        <div class="panel">
+          <div class="log-topbar">
+            <h2 style="margin:0" data-i18n="rm_logs_title">连接日志</h2>
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
               <input type="date" id="rm-log-date" onchange="onRelayLogDateChange('client')">
               <button class="ghost" style="padding:5px 10px;font-size:12px" onclick="setRelayLogToday('client')" data-i18n="btn_today">今天</button>
@@ -602,7 +615,7 @@
               <button class="red" style="padding:5px 10px;font-size:12px" onclick="clearRelayClientLogs()" data-i18n="btn_clear_log">清空</button>
             </div>
           </div>
-          <pre id="rm-logs" class="log-box">-</pre>
+          <pre id="rm-logs" class="bottom-log-box">-</pre>
         </div>
       </div>
     </div>
@@ -762,6 +775,7 @@ const I18N = {
     'itab_online': 'Online Clients', 'itab_clients': 'Client Management', 'itab_ports': 'Mapped Ports', 'itab_visitors': 'Visitor Log', 'itab_settings': 'Server Settings',
     'btn_clear_display': 'Clear display', 'vis_allowed': 'Allowed', 'vis_blocked': 'Blocked',
     'vis_stats_fmt': 'Blocked: {b} | Allowed: {a}', 'vis_allow_tag': '[ALLOW]', 'vis_block_tag': '[BLOCK]', 'vis_empty': 'No records for this date',
+    'toast_log_cleared': 'Log cleared',
     'btn_start_server': 'Start server', 'btn_stop_server': 'Stop server', 'btn_refresh': 'Refresh', 'btn_clear_log': 'Clear', 'btn_today': 'Today',
     'btn_add_relay_client': 'Add client', 'btn_save_settings': 'Save settings', 'btn_save_cfg': 'Save config', 'btn_connect': 'Connect', 'btn_disconnect': 'Disconnect',
     'btn_copy_token': 'Copy token', 'toast_token_copied': 'Token copied',
@@ -871,6 +885,7 @@ const I18N = {
     'itab_online': '在线客户端', 'itab_clients': '客户端管理', 'itab_ports': '映射端口', 'itab_visitors': '访客日志', 'itab_settings': '服务端设置',
     'btn_clear_display': '清空显示', 'vis_allowed': '放行记录', 'vis_blocked': '拦截记录',
     'vis_stats_fmt': '已拦截: {b} | 已放行: {a}', 'vis_allow_tag': '[放行]', 'vis_block_tag': '[拦截]', 'vis_empty': '当日暂无访客记录',
+    'toast_log_cleared': '日志已清空',
     'btn_start_server': '启动服务端', 'btn_stop_server': '停止服务端', 'btn_refresh': '刷新', 'btn_clear_log': '清空', 'btn_today': '今天',
     'btn_add_relay_client': '添加客户端', 'btn_save_settings': '保存设置', 'btn_save_cfg': '保存配置', 'btn_connect': '连接', 'btn_disconnect': '断开',
     'btn_copy_token': '复制 Token', 'toast_token_copied': 'Token 已复制',
@@ -1678,11 +1693,10 @@ let _rmInited = false;
 let _rsLogDate = '';
 let _rmLogDate = '';
 let _rsVisDate = '';
+let _rsSrvLogTab = 'runtime';
 let _rsVisSub = 'allowed';
 let _rsVisAllowed = [];
 let _rsVisBlocked = [];
-let _rsVisCleared = false;
-let _rsVisLoadedOnce = false;
 let _rsLogLines = null;
 let _rmLogLines = null;
 let _relaySub = 'server';
@@ -1714,7 +1728,11 @@ function ensureLogDateInit() {
 function renderLogBox(elId, lines, dateStr, fallbackLines) {
   const el = $(elId);
   if (!el) return;
-  const arr = (lines && lines.length) ? lines : (dateStr === todayStr() && fallbackLines && fallbackLines.length ? fallbackLines : []);
+  // Only fall back to in-memory status lines BEFORE the first API response arrives (lines === null).
+  // Once the API returns (even an empty array after Clear), strictly trust the disk log so cleared logs never reappear.
+  const arr = (lines !== null && lines !== undefined)
+    ? lines
+    : ((dateStr === todayStr() && fallbackLines && fallbackLines.length) ? fallbackLines : []);
   const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
   el.textContent = arr.length ? arr.join('\n') : t('no_server_logs', {d: dateStr || todayStr()});
   if (atBottom) el.scrollTop = el.scrollHeight;
@@ -1731,10 +1749,10 @@ async function loadRelayLogs(target) {
     if (r && r.ok) {
       if (isSrv) {
         _rsLogLines = r.logs || [];
-        renderLogBox('rs-logs', _rsLogLines, d, (window._lastState && window._lastState.relay_server_status && window._lastState.relay_server_status.logs) || []);
+        renderLogBox('rs-logs', _rsLogLines, d, null);
       } else {
         _rmLogLines = r.logs || [];
-        renderLogBox('rm-logs', _rmLogLines, d, (window._lastState && window._lastState.relay_client_status && window._lastState.relay_client_status.logs) || []);
+        renderLogBox('rm-logs', _rmLogLines, d, null);
       }
     }
   } catch (e) {}
@@ -1761,12 +1779,23 @@ function showRelaySub(sub) {
 }
 
 function showRsTab(tab) {
-  _rsTab = ['online', 'clients', 'ports', 'visitors', 'settings'].includes(tab) ? tab : 'online';
-  ['online', 'clients', 'ports', 'visitors', 'settings'].forEach(k => {
+  _rsTab = ['online', 'clients', 'ports', 'settings'].includes(tab) ? tab : 'online';
+  ['online', 'clients', 'ports', 'settings'].forEach(k => {
     const pane = $('rs-pane-' + k); if (pane) pane.style.display = k === _rsTab ? '' : 'none';
     const btn = $('rs-tab-' + k); if (btn) btn.className = k === _rsTab ? 'on' : '';
   });
-  if (_rsTab === 'visitors') loadRelayVisitors();
+}
+
+function showSrvLogTab(tab) {
+  _rsSrvLogTab = tab === 'visitors' ? 'visitors' : 'runtime';
+  $('srvlog-pane-runtime').style.display = _rsSrvLogTab === 'runtime' ? '' : 'none';
+  $('srvlog-pane-visitors').style.display = _rsSrvLogTab === 'visitors' ? '' : 'none';
+  $('srvlog-tools-runtime').style.display = _rsSrvLogTab === 'runtime' ? 'flex' : 'none';
+  $('srvlog-tools-visitors').style.display = _rsSrvLogTab === 'visitors' ? 'flex' : 'none';
+  $('srvlog-tab-runtime').className = _rsSrvLogTab === 'runtime' ? 'on' : '';
+  $('srvlog-tab-visitors').className = _rsSrvLogTab === 'visitors' ? 'on' : '';
+  if (_rsSrvLogTab === 'visitors') loadRelayVisitors();
+  else loadRelayLogs('server');
 }
 
 function showVisSub(sub) {
@@ -1815,14 +1844,9 @@ async function loadRelayVisitors(force) {
   const inp = $('rs-vis-date');
   const d = (inp && inp.value) ? inp.value : (_rsVisDate || todayStr());
   _rsVisDate = d;
-  if (_rsVisCleared && !force) {
-    renderRelayVisitors();
-    return;
-  }
   try {
     const r = await api('/api/admin/relay-visitors?date=' + encodeURIComponent(d) + '&lines=500');
     if (r && r.ok) {
-      _rsVisLoadedOnce = true;
       _rsVisAllowed = r.allowed || [];
       _rsVisBlocked = r.blocked || [];
       renderRelayVisitors();
@@ -1831,7 +1855,6 @@ async function loadRelayVisitors(force) {
 }
 
 function onRelayVisDateChange() {
-  _rsVisCleared = false;
   loadRelayVisitors(true);
 }
 
@@ -1840,15 +1863,17 @@ function setRelayVisToday() {
   const inp = $('rs-vis-date');
   if (inp) inp.value = td;
   _rsVisDate = td;
-  _rsVisCleared = false;
   loadRelayVisitors(true);
 }
 
-function clearRelayVisitorDisplay() {
-  _rsVisCleared = true;
+async function clearRelayVisitors() {
+  ensureLogDateInit();
+  const d = _rsVisDate || todayStr();
   _rsVisAllowed = [];
   _rsVisBlocked = [];
   renderRelayVisitors();
+  const r = await api('/api/admin/relay-visitors-clear', {date: d});
+  if (r && r.ok) toast(t('toast_log_cleared'));
 }
 
 function reachLabel(m) {
@@ -1977,6 +2002,7 @@ function renderRelayViews(s, forceForm) {
   ensureLogDateInit();
   renderLogBox('rs-logs', _rsLogLines, _rsLogDate, rsSt.logs || []);
   if (_rsLogLines === null) loadRelayLogs('server');
+  if (_rsSrvLogTab === 'visitors') loadRelayVisitors(false);
 
   // ---- 映射客户端：顶部主控栏 ----
   $('rm-dot').className = dotCls(rmDotKind);
@@ -2026,15 +2052,21 @@ async function toggleRelayServer() {
 }
 
 async function clearRelayServerLogs() {
+  ensureLogDateInit();
+  const d = _rsLogDate || todayStr();
   _rsLogLines = [];
-  $('rs-logs').textContent = t('no_server_logs', {d: _rsLogDate || todayStr()});
-  await api('/api/admin/relay-server', {action: 'clear_logs'});
+  $('rs-logs').textContent = t('no_server_logs', {d: d});
+  const r = await api('/api/admin/relay-server', {action: 'clear_logs', date: d});
+  if (r && r.ok) toast(t('toast_log_cleared'));
 }
 
 async function clearRelayClientLogs() {
+  ensureLogDateInit();
+  const d = _rmLogDate || todayStr();
   _rmLogLines = [];
-  $('rm-logs').textContent = t('no_server_logs', {d: _rmLogDate || todayStr()});
-  await api('/api/admin/relay-client', {action: 'clear_logs'});
+  $('rm-logs').textContent = t('no_server_logs', {d: d});
+  const r = await api('/api/admin/relay-client', {action: 'clear_logs', date: d});
+  if (r && r.ok) toast(t('toast_log_cleared'));
 }
 
 async function saveRelayServer() {
@@ -2283,8 +2315,8 @@ setInterval(() => {
   if (window._tab === 'relay') {
     loadAll();
     if (_relaySub === 'server') {
-      if (_rsLogDate === todayStr()) loadRelayLogs('server');
-      if (_rsTab === 'visitors' && _rsVisDate === todayStr()) loadRelayVisitors(false);
+      if (_rsSrvLogTab === 'runtime' && _rsLogDate === todayStr()) loadRelayLogs('server');
+      if (_rsSrvLogTab === 'visitors' && _rsVisDate === todayStr()) loadRelayVisitors(false);
     }
     if (_relaySub === 'client' && _rmLogDate === todayStr()) loadRelayLogs('client');
   }

@@ -202,6 +202,38 @@ def read_relay_visitor_logs(date_str='', max_lines=500):
     return day, allowed, blocked
 
 
+def clear_relay_log_file(target, date_str=''):
+    """Truncate the daily relay runtime log file for date_str (YYYY-MM-DD) to empty."""
+    import re
+    day = str(date_str or '').strip() or time.strftime('%Y-%m-%d')
+    if not re.match(r'^\d{4}-\d{2}-\d{2}$', day):
+        return False
+    path = relay_log_path(target, day)
+    try:
+        if os.path.isfile(path):
+            with open(path, 'w', encoding='utf-8'):
+                pass
+        return True
+    except Exception:
+        return False
+
+
+def clear_relay_visitor_log_file(date_str=''):
+    """Truncate the daily relay visitor log file for date_str (YYYY-MM-DD) to empty."""
+    import re
+    day = str(date_str or '').strip() or time.strftime('%Y-%m-%d')
+    if not re.match(r'^\d{4}-\d{2}-\d{2}$', day):
+        return False
+    path = relay_visitor_log_path(day)
+    try:
+        if os.path.isfile(path):
+            with open(path, 'w', encoding='utf-8'):
+                pass
+        return True
+    except Exception:
+        return False
+
+
 def parse_http_request_info(first_data):
     """Extract (method, host, path) from the first bytes of an HTTP request (aligned with v1 server)."""
     if not first_data:

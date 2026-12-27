@@ -1007,10 +1007,9 @@ class RelayServerEngine:
         local_ip = policy.normalize_ip(local[0]) if local else ''
         pport = int(rule['public_port'])
 
-        # 1. Global firewall
+        # 1. Global firewall (visitor deny logged ONLY to isolated relay-visitors log)
         fw_ok, fw_listed = policy.firewall_decision(self.fw_mode, self.fw_nets, peer_ip)
         if not fw_ok:
-            self._add_log(self._t('srv_visitor_denied_fw', ip=peer_ip, port=pport))
             self._record_visitor('deny', ip=peer_ip, port=peer_port, public_port=pport,
                                  client_id=sess.client_id, reason='firewall')
             try:
@@ -1022,7 +1021,6 @@ class RelayServerEngine:
         # 2. Per-port reach mode (intranet / lan / internet)
         reach_ok, cls_name = policy.relay_source_allowed(peer_ip, local_ip, cur_pol['reach_mode'], self.net_classes)
         if not reach_ok:
-            self._add_log(self._t('srv_visitor_denied_reach', ip=peer_ip, port=pport, reach=cur_pol['reach_mode']))
             self._record_visitor('deny', ip=peer_ip, port=peer_port, public_port=pport,
                                  client_id=sess.client_id, reason='reach_mode:%s' % cur_pol['reach_mode'])
             try:
@@ -1036,7 +1034,6 @@ class RelayServerEngine:
         wl = cur_pol['visitor_whitelist'] or g_wl
         bl = cur_pol['visitor_blacklist'] or g_bl
         if not policy.ip_list_allowed(peer_ip, wl, bl):
-            self._add_log(self._t('srv_visitor_denied_ip', ip=peer_ip, port=pport))
             self._record_visitor('deny', ip=peer_ip, port=peer_port, public_port=pport,
                                  client_id=sess.client_id, reason='visitor_ip_policy')
             try:
@@ -1118,7 +1115,6 @@ class RelayServerEngine:
                 wl = pol['visitor_whitelist'] or g_wl
                 bl = pol['visitor_blacklist'] or g_bl
                 if not policy.ip_list_allowed(visitor_ip, wl, bl):
-                    self._add_log(self._t('srv_visitor_denied_resolved_ip', ip=visitor_ip, port=pport))
                     self._record_visitor('deny', ip=visitor_ip, port=peer_port, public_port=pport,
                                          client_id=sess.client_id, reason='visitor_ip_policy')
                     try:
@@ -1162,10 +1158,7 @@ class RelayServerEngine:
 
         http_method, http_host, http_path = rc.parse_http_request_info(first_data)
         target_str = '%s:%d' % (thost, tport)
-        # Log visitor & optional HTTP request (aligned with v1 server, isolated in relay-visitors-YYYY-MM-DD.log)
-        self._add_log(self._t('srv_visitor', ip=visitor_ip, port=peer_port, public_port=pport, target=target_str))
-        if http_method:
-            self._add_log(self._t('srv_http_request', ip=visitor_ip, method=http_method, host=http_host, path=http_path))
+        # Record visitor & optional HTTP request ONLY in isolated relay-visitors-YYYY-MM-DD.log (never mixed into runtime log)
         self._record_visitor(
             'allow', ip=visitor_ip, port=peer_port, public_port=pport,
             client_id=sess.client_id, target=target_str,
@@ -1254,7 +1247,9 @@ class RelayServerEngine:
                 await self._reconcile_client_listeners(sess)
             await self._sync_gateway_ports()
         elif action == 'clear_logs':
+            d = str(cmd.get('date') or '').strip() or time.strftime('%Y-%m-%d')
             self.ring_logs.clear()
+            rc.clear_relay_log_file('server', d)
             self._write_status(force=True)
 
     def _write_status(self, force=False):
