@@ -743,6 +743,8 @@ const I18N = {
     'lbl_peer': 'Peer', 'lbl_client_id_short': 'Client ID', 'lbl_server_host': 'Server host', 'lbl_server_port': 'Server port', 'lbl_ca_file': 'CA cert file',
     'hint_rs_port_inline': 'Default 8024', 'hint_rm_auto': 'Keep connected automatically with the service',
     'rs_logs_title': 'Server Log', 'no_online_clients': 'No relay clients connected yet', 'no_server_logs': 'No logs for {d}',
+    'no_online_intranet_hint': 'No clients online. Control reach mode is Local mode (127.0.0.1 only); switch to LAN or Internet mode in Server Settings to allow remote clients.',
+    'rs_intranet_inline_warn': 'Local mode (127.0.0.1 only)',
     'sec_conn_cfg': 'Connection Settings',
     'sec_relay_rules': 'Mapping Rules',
     'stat_relay_srv': 'Relay server', 'stat_relay_cli': 'Mapping client', 'stat_relay_clients': 'Relay clients online', 'stat_relay_streams': 'Active relay streams', 'stat_client_streams': 'Active mapped streams',
@@ -767,7 +769,7 @@ const I18N = {
     'ph_rm_r_pub': 'Remote port', 'ph_rm_r_host': 'Target host', 'ph_rm_r_port': 'Target port',
     'inj_none': 'None', 'inj_http': 'HTTP headers (X-Real-Ip/XFF)', 'inj_proxy_v2': 'PROXY Protocol v2',
     'rs_running_info': 'Running', 'rm_status_info': 'State: {s} · Peer: {p} · Streams: {n}{e}',
-    'st_disabled': 'Disabled', 'st_disconnected': 'Disconnected', 'st_connecting': 'Connecting', 'st_connected': 'Connected', 'st_reconnecting': 'Reconnecting', 'st_busy': 'Busy (backing off)', 'st_denied': 'Auth denied',
+    'st_disabled': 'Disabled', 'st_disconnected': 'Disconnected', 'st_connecting': 'Connecting', 'st_connected': 'Connected', 'st_reconnecting': 'Reconnecting', 'st_busy': 'Busy (backing off)', 'st_denied': 'Auth denied', 'st_rejected': 'Rejected by server',
     'st_online': 'Online', 'st_offline': 'Offline', 'st_stopped': 'Stopped',
     'relay_badge': '[Relay]', 'token_created_prompt': 'Save this client token now (shown once):',
     'toast_relay_saved': 'Saved and applied', 'toast_relay_client_added': 'Relay client added', 'toast_relay_token_reset': 'Token reset',
@@ -848,6 +850,8 @@ const I18N = {
     'lbl_peer': '对端', 'lbl_client_id_short': '客户端 ID', 'lbl_server_host': '服务端地址', 'lbl_server_port': '服务端端口', 'lbl_ca_file': 'CA 证书路径',
     'hint_rs_port_inline': '默认 8024', 'hint_rm_auto': '启用后随服务自动保持连接',
     'rs_logs_title': '运行日志', 'no_online_clients': '暂无在线中继客户端', 'no_server_logs': '{d} 无日志记录',
+    'no_online_intranet_hint': '暂无客户端在线。当前「控制口接入模式」为「本地模式」（仅允许 127.0.0.1 连接），局域网或公网客户端会被拒绝；如需远程接入，请切换到「服务端设置」改为「局域网模式」或「互联网模式」并保存。',
+    'rs_intranet_inline_warn': '本地模式（仅本机）',
     'sec_conn_cfg': '连接配置',
     'sec_relay_rules': '映射规则',
     'stat_relay_srv': '中继服务端', 'stat_relay_cli': '映射客户端', 'stat_relay_clients': '在线中继客户端', 'stat_relay_streams': '活跃中继流', 'stat_client_streams': '活跃映射流',
@@ -872,7 +876,7 @@ const I18N = {
     'ph_rm_r_pub': '远端端口', 'ph_rm_r_host': '目标主机', 'ph_rm_r_port': '目标端口',
     'inj_none': '不注入', 'inj_http': 'HTTP 头 (X-Real-Ip/XFF)', 'inj_proxy_v2': 'PROXY Protocol v2',
     'rs_running_info': '运行中', 'rm_status_info': '状态：{s} · 对端：{p} · 活跃流：{n}{e}',
-    'st_disabled': '未启用', 'st_disconnected': '未连接', 'st_connecting': '连接中', 'st_connected': '已连接', 'st_reconnecting': '重连中', 'st_busy': '会话占用退避中', 'st_denied': '认证被拒',
+    'st_disabled': '未启用', 'st_disconnected': '未连接', 'st_connecting': '连接中', 'st_connected': '已连接', 'st_reconnecting': '重连中', 'st_busy': '会话占用退避中', 'st_denied': '认证被拒', 'st_rejected': '服务端拒绝接入',
     'st_online': '在线', 'st_offline': '离线', 'st_stopped': '未运行',
     'relay_badge': '[中继]', 'token_created_prompt': '请立即保存此客户端 Token（仅展示一次）：',
     'toast_relay_saved': '已保存并热生效', 'toast_relay_client_added': '中继客户端已添加', 'toast_relay_token_reset': 'Token 已重置',
@@ -1778,15 +1782,16 @@ function renderRelayViews(s, forceForm) {
 
   // ---- 二级菜单圆点 ----
   const rsDotKind = rsSt.running ? 'on' : (rsCfg.enabled ? 'err' : 'off');
-  const rmDotKind = rcSt.state === 'connected' ? 'on' : (rcSt.state === 'denied' ? 'err' : (rcSt.state === 'connecting' || rcSt.state === 'reconnecting' || rcSt.state === 'busy' ? 'warn' : 'off'));
+  const rmDotKind = rcSt.state === 'connected' ? 'on' : (rcSt.state === 'denied' || rcSt.state === 'rejected' ? 'err' : (rcSt.state === 'connecting' || rcSt.state === 'reconnecting' || rcSt.state === 'busy' ? 'warn' : 'off'));
   $('subdot-server').className = dotCls(rsDotKind);
   $('subdot-client').className = dotCls(rmDotKind);
 
   // ---- 中继服务端：顶部主控栏 ----
+  const isCtrlIntranet = (rsCfg.reach_mode || 'internet') === 'intranet';
   $('rs-dot').className = dotCls(rsDotKind);
   $('rs-ctrl-status').textContent = rsSt.running ? t('running') : (rsCfg.enabled ? t('stopped') : t('st_disabled'));
   $('rs-ctrl-online').textContent = String(rsSt.online_count || 0);
-  $('rs-ctrl-port').textContent = String(rsCfg.control_port || 8024);
+  $('rs-ctrl-port').textContent = String(rsCfg.control_port || 8024) + (isCtrlIntranet ? ' (' + t('rs_intranet_inline_warn') + ')' : '');
   $('rs-ctrl-streams').textContent = String(rsSt.total_streams || 0);
   $('rs-ctrl-err').textContent = rsSt.error ? ('(' + rsSt.error + ')') : '';
   const rsBtn = $('rs-btn-toggle');
@@ -1813,11 +1818,12 @@ function renderRelayViews(s, forceForm) {
   rsTlsToggle();
 
   // ---- 中继服务端：在线客户端表 ----
+  const emptyOnlineMsg = (isCtrlIntranet && rsCfg.enabled) ? t('no_online_intranet_hint') : t('no_online_clients');
   $('rs-online-list').innerHTML = onlineList.map((oc, i) => {
     const rcnt = (oc.rules || []).length;
     return `<tr><td><span class="dot on"></span>${esc(oc.client_id)}</td><td>${esc(oc.ip)}:${oc.port || ''}</td><td>${esc(oc.connected_at || '-')}</td><td>${oc.active_streams || 0}</td><td>${rcnt}</td>` +
       `<td><span class="del" style="color:#f87171;margin-left:0" onclick="kickOnlineClient(${i})">${t('disconnect')}</span></td></tr>`;
-  }).join('') || `<tr><td colspan="6" style="color:#64748b">${t('no_online_clients')}</td></tr>`;
+  }).join('') || `<tr><td colspan="6" style="color:${isCtrlIntranet && rsCfg.enabled ? '#fbbf24' : '#64748b'}">${esc(emptyOnlineMsg)}</td></tr>`;
 
   // ---- 中继服务端：客户端管理表 ----
   $('relay-clients-list').innerHTML = clients.map((c, i) => {

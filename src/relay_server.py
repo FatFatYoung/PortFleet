@@ -480,7 +480,8 @@ class RelayServerEngine:
         self.control_server = srv
         self.control_sig = tls_sig
         self.control_error = ''
-        self._add_log('control server listening on 0.0.0.0:%d (tls=%s)' % (port, bool(ssl_ctx)))
+        self._add_log('control server listening on 0.0.0.0:%d (tls=%s, reach_mode=%s)' % (
+            port, bool(ssl_ctx), (self.rs_cfg.get('reach_mode') or 'internet')))
 
     async def _close_control_server(self):
         if self.control_server:
@@ -526,7 +527,13 @@ class RelayServerEngine:
             write_event('firewall', action='deny', mode=self.fw_mode, listed=bool(fw_listed),
                         ip=peer_ip, port=cport, proto='tcp', scope='relay_control',
                         client_ip=peer_ip, xff='', real_ip='', **egress)
-            _close()
+            self._add_log('control connection denied by firewall from %s' % peer_ip)
+            try:
+                writer.write(b'FW_DENIED\n')
+                await writer.drain()
+                await writer.wait_closed()
+            except Exception:
+                _close()
             return
 
         # 2. Control port reach mode (local / lan / internet)
@@ -537,7 +544,12 @@ class RelayServerEngine:
                         client_id='', port=cport, client_ip=peer_ip,
                         relay_port=peer_port, **egress)
             self._add_log('control connection denied by reach_mode=%s from %s' % (ctrl_reach, peer_ip))
-            _close()
+            try:
+                writer.write(b'REACH_DENIED\n')
+                await writer.drain()
+                await writer.wait_closed()
+            except Exception:
+                _close()
             return
 
         # 3. Client IP allowlist / blocklist
@@ -545,12 +557,13 @@ class RelayServerEngine:
             write_event('relay', action='control_denied', reason='client_ip_policy',
                         client_id='', port=cport, client_ip=peer_ip,
                         relay_port=peer_port, **egress)
+            self._add_log('control connection denied by client IP policy from %s' % peer_ip)
             try:
-                writer.write(b'DENIED\n')
+                writer.write(b'IP_DENIED\n')
                 await writer.drain()
+                await writer.wait_closed()
             except Exception:
-                pass
-            _close()
+                _close()
             return
 
         # 4. Brute-force rate limit
@@ -561,9 +574,9 @@ class RelayServerEngine:
             try:
                 writer.write(b'DENIED\n')
                 await writer.drain()
+                await writer.wait_closed()
             except Exception:
-                pass
-            _close()
+                _close()
             return
 
         client_id = ''

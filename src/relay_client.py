@@ -106,6 +106,7 @@ class RelayClientEngine:
         self.reconnect_task = None
         self.heartbeat_task = None
         self.read_task = None
+        self._connecting = False
         self.stream_tasks = {}
         self.stream_queues = {}
         self.active_streams = 0
@@ -145,12 +146,12 @@ class RelayClientEngine:
 
     async def _cancel_conn_tasks(self):
         cur = asyncio.current_task()
-        for t in (self.heartbeat_task, self.read_task, self.reconnect_task):
-            if t and not t.done() and t is not cur:
-                t.cancel()
-        self.heartbeat_task = None
-        self.read_task = None
-        self.reconnect_task = None
+        for attr in ('heartbeat_task', 'read_task', 'reconnect_task'):
+            t = getattr(self, attr, None)
+            if t and t is not cur:
+                if not t.done():
+                    t.cancel()
+                setattr(self, attr, None)
         for t in list(self.stream_tasks.values()):
             if not t.done() and t is not cur:
                 t.cancel()
@@ -229,6 +230,9 @@ class RelayClientEngine:
         self._write_status(force=True)
 
     async def _try_connect_once(self):
+        if self._connecting:
+            return False
+        self._connecting = True
         c = self.c_cfg
         host = str(c.get('server_host') or '').strip()
         try:
@@ -240,6 +244,7 @@ class RelayClientEngine:
         if not host or not client_id or not token or not (1 <= port <= 65535):
             self.last_error = 'server_host, server_port, client_id and token are required'
             self.state = 'disconnected'
+            self._connecting = False
             return False
 
         gen = self.stop_generation
@@ -282,7 +287,7 @@ class RelayClientEngine:
             writer.write((token + '\n').encode('utf-8'))
             await writer.drain()
             resp_raw = await asyncio.wait_for(reader.readline(), timeout=CONNECT_TIMEOUT)
-            resp = resp_raw.decode('utf-8', errors='replace').strip()
+            resp = resp_raw.decode('utf-8', errors='replace').strip() if resp_raw else ''
 
             if resp == 'BUSY':
                 self._last_reconnect_status = 'busy'
@@ -295,10 +300,54 @@ class RelayClientEngine:
                 except Exception:
                     pass
                 return False
+            if resp == 'REACH_DENIED':
+                self._last_reconnect_status = 'error'
+                self.last_error = 'server rejected connection: control port reach_mode denied this IP (change server control reach_mode to LAN or Internet)'
+                self.state = 'reconnecting'
+                self._add_log(self.last_error)
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except Exception:
+                    pass
+                return False
+            if resp == 'IP_DENIED':
+                self._last_reconnect_status = 'error'
+                self.last_error = 'server rejected connection: client IP blocked by server IP allowlist/blocklist'
+                self.state = 'reconnecting'
+                self._add_log(self.last_error)
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except Exception:
+                    pass
+                return False
+            if resp == 'FW_DENIED':
+                self._last_reconnect_status = 'error'
+                self.last_error = 'server rejected connection: blocked by server global firewall'
+                self.state = 'reconnecting'
+                self._add_log(self.last_error)
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except Exception:
+                    pass
+                return False
             if resp == 'DENIED':
                 self._last_reconnect_status = 'denied'
-                self.last_error = 'authentication denied by server'
+                self.last_error = 'authentication denied by server (check client_id / token or rate limit)'
                 self.state = 'denied'
+                self._add_log(self.last_error)
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except Exception:
+                    pass
+                return False
+            if not resp:
+                self._last_reconnect_status = 'error'
+                self.last_error = 'server closed connection before replying (check server control reach_mode / IP policy / control port)'
+                self.state = 'reconnecting'
                 self._add_log(self.last_error)
                 writer.close()
                 try:
@@ -337,15 +386,18 @@ class RelayClientEngine:
             raise
         except Exception as e:
             self._last_reconnect_status = 'error'
-            self.last_error = str(e)
+            reason = str(e).strip() or type(e).__name__
+            self.last_error = reason
             self.state = 'reconnecting'
-            self._add_log('connect failed: %s' % e)
+            self._add_log('connect failed: %s' % reason)
             if writer and not writer.is_closing():
                 try:
                     writer.close()
                 except Exception:
                     pass
             return False
+        finally:
+            self._connecting = False
 
     def _schedule_reconnect(self):
         if self.reconnect_task and not self.reconnect_task.done():
@@ -677,7 +729,7 @@ class RelayClientEngine:
                     self.last_cfg_mtime = mtime
                     await self._apply_config(rc.load_config(), force_reconnect=False)
                     self._write_status(force=True)
-                elif self.enabled and not self.connected and not self.user_stopped and self.state != 'denied':
+                elif self.enabled and not self.connected and not self.user_stopped and not self._connecting and self.state != 'denied':
                     if not (self.reconnect_task and self.reconnect_task.done() is False):
                         ok = await self._try_connect_once()
                         if not ok and self.state != 'denied':
