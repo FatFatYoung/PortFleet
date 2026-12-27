@@ -2331,12 +2331,6 @@ async function toggleRelayClientConn() {
   }
 }
 
-async function clearRelayClientLogs() {
-  _rmLogLines = [];
-  $('rm-logs').textContent = t('no_server_logs', {d: _rmLogDate || todayStr()});
-  await api('/api/admin/relay-client', {action: 'clear_logs'});
-}
-
 async function saveRelayClientCfg() {
   const body = {
     action: 'save',
