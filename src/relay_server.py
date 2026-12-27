@@ -513,6 +513,7 @@ class RelayServerEngine:
         rs = self.rs_cfg
         cport = int(rs.get('control_port', 8024))
         egress = self._ip_fields(peer_ip)
+        self._add_log('control connection accepted from %s:%d -> local %s:%d' % (peer_ip, peer_port, local_ip, cport))
 
         def _close():
             try:
