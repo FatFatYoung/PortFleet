@@ -75,6 +75,7 @@
   .row { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; align-items:center; }
   input, select { padding:9px 10px; background:#0f172a; border:1px solid #334155; border-radius:6px; color:#e2e8f0; font-size:13px; outline:none; }
   input:focus { border-color:#38bdf8; }
+  input[type="date"] { color-scheme:dark; padding:5px 8px; font-size:12px; }
   button { padding:9px 16px; background:#0ea5e9; color:#fff; border:none; border-radius:6px; font-size:13px; cursor:pointer; white-space:nowrap; }
   button:hover { background:#0284c7; }
   button.red { background:#dc2626; }
@@ -463,17 +464,18 @@
             <div class="row" style="margin-top:18px">
               <button class="green" onclick="saveRelayServer()" data-i18n="btn_save_settings">保存设置</button>
             </div>
-            <div class="muted" data-i18n="hint_relay_srv">兼容标准 v1 映射客户端直连。控制口和每个中继端口均受全局防火墙与本地/局域网/互联网模式控制；约 1-3 秒热生效。</div>
           </div>
         </div>
 
         <!-- 右侧实时运行日志 -->
         <div class="panel log-panel">
-          <div class="log-head">
+          <div class="log-head" style="flex-wrap:wrap">
             <h2 data-i18n="rs_logs_title">运行日志</h2>
-            <div style="display:flex;gap:6px">
-              <button class="ghost" style="padding:6px 12px;font-size:12px" onclick="loadAll()" data-i18n="btn_refresh">刷新</button>
-              <button class="red" style="padding:6px 12px;font-size:12px" onclick="clearRelayServerLogs()" data-i18n="btn_clear_log">清空日志</button>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <input type="date" id="rs-log-date" onchange="onRelayLogDateChange('server')">
+              <button class="ghost" style="padding:5px 10px;font-size:12px" onclick="setRelayLogToday('server')" data-i18n="btn_today">今天</button>
+              <button class="ghost" style="padding:5px 10px;font-size:12px" onclick="loadRelayLogs('server')" data-i18n="btn_refresh">刷新</button>
+              <button class="red" style="padding:5px 10px;font-size:12px" onclick="clearRelayServerLogs()" data-i18n="btn_clear_log">清空</button>
             </div>
           </div>
           <pre id="rs-logs" class="log-box">-</pre>
@@ -558,15 +560,19 @@
               </select>
               <button onclick="addRelayRule()" data-i18n="add">添加</button>
             </div>
-            <div class="muted" data-i18n="hint_relay_rules">将本地或内网目标端口映射到远端中继服务器；当对端为 PortFleet v2 服务端时，可按规则注入真实访客 IP 给内网服务。</div>
           </div>
         </div>
 
         <!-- 右侧实时连接日志 -->
         <div class="panel log-panel">
-          <div class="log-head">
+          <div class="log-head" style="flex-wrap:wrap">
             <h2 data-i18n="rm_logs_title">连接日志</h2>
-            <button class="ghost" style="padding:6px 12px;font-size:12px" onclick="clearRelayClientLogs()" data-i18n="btn_clear_log">清空日志</button>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <input type="date" id="rm-log-date" onchange="onRelayLogDateChange('client')">
+              <button class="ghost" style="padding:5px 10px;font-size:12px" onclick="setRelayLogToday('client')" data-i18n="btn_today">今天</button>
+              <button class="ghost" style="padding:5px 10px;font-size:12px" onclick="loadRelayLogs('client')" data-i18n="btn_refresh">刷新</button>
+              <button class="red" style="padding:5px 10px;font-size:12px" onclick="clearRelayClientLogs()" data-i18n="btn_clear_log">清空</button>
+            </div>
           </div>
           <pre id="rm-logs" class="log-box">-</pre>
         </div>
@@ -726,7 +732,7 @@ const I18N = {
     'sec_acl': 'User Port Access (ACL)', 'sec_pass': 'Change My Password', 'sec_adminport': 'Admin Port Settings',
     'subtab_server': 'Relay Server', 'subtab_client': 'Mapping Client',
     'itab_online': 'Online Clients', 'itab_clients': 'Client Management', 'itab_ports': 'Mapped Ports', 'itab_settings': 'Server Settings',
-    'btn_start_server': 'Start server', 'btn_stop_server': 'Stop server', 'btn_refresh': 'Refresh', 'btn_clear_log': 'Clear log',
+    'btn_start_server': 'Start server', 'btn_stop_server': 'Stop server', 'btn_refresh': 'Refresh', 'btn_clear_log': 'Clear', 'btn_today': 'Today',
     'btn_add_relay_client': 'Add client', 'btn_save_settings': 'Save settings', 'btn_save_cfg': 'Save config', 'btn_connect': 'Connect', 'btn_disconnect': 'Disconnect',
     'btn_copy_token': 'Copy token', 'toast_token_copied': 'Token copied',
     'online_clients': 'Online clients', 'total_streams': 'Total streams', 'active_streams': 'Active streams',
@@ -735,17 +741,16 @@ const I18N = {
     'lbl_visitor_wl': 'Visitor IP allowlist', 'lbl_visitor_bl': 'Visitor IP blocklist', 'lbl_trusted_proxies': 'Trusted proxy IPs',
     'lbl_peer': 'Peer', 'lbl_client_id_short': 'Client ID', 'lbl_server_host': 'Server host', 'lbl_server_port': 'Server port', 'lbl_ca_file': 'CA cert file',
     'hint_rs_port_inline': 'Default 8024', 'hint_rm_auto': 'Keep connected automatically with the service',
-    'rs_logs_title': 'Server Log', 'no_online_clients': 'No relay clients connected yet', 'no_server_logs': 'No server logs yet',
+    'rs_logs_title': 'Server Log', 'no_online_clients': 'No relay clients connected yet', 'no_server_logs': 'No logs for {d}',
     'sec_conn_cfg': 'Connection Settings',
     'sec_relay_rules': 'Mapping Rules',
-    'stat_relay_srv': 'Relay server', 'stat_relay_cli': 'Mapping client', 'stat_relay_clients': 'Relay clients online', 'stat_relay_streams': 'Active relay streams',
+    'stat_relay_srv': 'Relay server', 'stat_relay_cli': 'Mapping client', 'stat_relay_clients': 'Relay clients online', 'stat_relay_streams': 'Active relay streams', 'stat_client_streams': 'Active mapped streams',
     'rs_enable': 'Enable relay server', 'rs_ctrl_port': 'Control port', 'rs_ctrl_reach': 'Control reach mode',
     'rs_def_reach': 'Default port reach mode', 'rs_tls': 'Control channel TLS', 'tls_auto': 'Auto self-signed', 'tls_file': 'Custom PEM files',
     'ph_tls_cert': 'Certificate file path (PEM)', 'ph_tls_key': 'Private key file path (PEM)',
     'ph_client_wl': 'Comma-separated, empty = allow all', 'ph_client_bl': 'Comma-separated, empty = none',
     'ph_visitor_wl': 'Comma-separated, empty = allow all', 'ph_visitor_bl': 'Comma-separated, empty = none',
     'ph_trusted_proxies': 'Loopback 127.0.0.1,::1 trusted by default',
-    'hint_relay_srv': 'Compatible with standard v1 mapping clients. Both the control port and every mapped port follow the global firewall and Local/LAN/Internet reach modes. Hot-reloads within 1-3 seconds.',
     'col_client_id': 'Client ID', 'col_allowed_ports': 'Allowed port range', 'col_client_status': 'Status', 'col_streams': 'Streams',
     'ph_client_id': 'e.g. pc1 / branch-a', 'ph_client_tok_opt': 'Leave empty to generate', 'ph_allowed_ports': 'Default 1000-65535',
     'hint_relay_clients': 'Tokens are stored only as PBKDF2 hashes (never plaintext). Generated or reset tokens are shown once - save them in the client.',
@@ -759,7 +764,6 @@ const I18N = {
     'rm_tls_insecure': 'Skip cert verify', 'ph_rm_ca': 'Optional (PEM)', 'rm_reconnect': 'Reconnect now', 'rm_logs_title': 'Connection Log',
     'ph_rm_r_pub': 'Remote port', 'ph_rm_r_host': 'Target host', 'ph_rm_r_port': 'Target port',
     'inj_none': 'None', 'inj_http': 'HTTP headers (X-Real-Ip/XFF)', 'inj_proxy_v2': 'PROXY Protocol v2',
-    'hint_relay_rules': 'Maps a local or LAN service port onto the remote relay server. When connected to a PortFleet v2 server, real visitor IP can be injected into the upstream service.',
     'rs_running_info': 'Running', 'rm_status_info': 'State: {s} · Peer: {p} · Streams: {n}{e}',
     'st_disabled': 'Disabled', 'st_disconnected': 'Disconnected', 'st_connecting': 'Connecting', 'st_connected': 'Connected', 'st_reconnecting': 'Reconnecting', 'st_busy': 'Busy (backing off)', 'st_denied': 'Auth denied',
     'st_online': 'Online', 'st_offline': 'Offline', 'st_stopped': 'Stopped',
@@ -832,7 +836,7 @@ const I18N = {
     'sec_acl': '用户可访问端口（ACL）', 'sec_pass': '修改我的密码', 'sec_adminport': '管理端口设置',
     'subtab_server': '中继服务端', 'subtab_client': '映射客户端',
     'itab_online': '在线客户端', 'itab_clients': '客户端管理', 'itab_ports': '映射端口', 'itab_settings': '服务端设置',
-    'btn_start_server': '启动服务端', 'btn_stop_server': '停止服务端', 'btn_refresh': '刷新', 'btn_clear_log': '清空日志',
+    'btn_start_server': '启动服务端', 'btn_stop_server': '停止服务端', 'btn_refresh': '刷新', 'btn_clear_log': '清空', 'btn_today': '今天',
     'btn_add_relay_client': '添加客户端', 'btn_save_settings': '保存设置', 'btn_save_cfg': '保存配置', 'btn_connect': '连接', 'btn_disconnect': '断开',
     'btn_copy_token': '复制 Token', 'toast_token_copied': 'Token 已复制',
     'online_clients': '在线客户端', 'total_streams': '累计流', 'active_streams': '活跃流',
@@ -841,17 +845,16 @@ const I18N = {
     'lbl_visitor_wl': '访客 IP 白名单', 'lbl_visitor_bl': '访客 IP 黑名单', 'lbl_trusted_proxies': '可信代理 IP',
     'lbl_peer': '对端', 'lbl_client_id_short': '客户端 ID', 'lbl_server_host': '服务端地址', 'lbl_server_port': '服务端端口', 'lbl_ca_file': 'CA 证书路径',
     'hint_rs_port_inline': '默认 8024', 'hint_rm_auto': '启用后随服务自动保持连接',
-    'rs_logs_title': '运行日志', 'no_online_clients': '暂无在线中继客户端', 'no_server_logs': '暂无运行日志',
+    'rs_logs_title': '运行日志', 'no_online_clients': '暂无在线中继客户端', 'no_server_logs': '{d} 无日志记录',
     'sec_conn_cfg': '连接配置',
     'sec_relay_rules': '映射规则',
-    'stat_relay_srv': '中继服务端', 'stat_relay_cli': '映射客户端', 'stat_relay_clients': '在线中继客户端', 'stat_relay_streams': '活跃中继流',
+    'stat_relay_srv': '中继服务端', 'stat_relay_cli': '映射客户端', 'stat_relay_clients': '在线中继客户端', 'stat_relay_streams': '活跃中继流', 'stat_client_streams': '活跃映射流',
     'rs_enable': '启用中继服务端', 'rs_ctrl_port': '控制端口', 'rs_ctrl_reach': '控制口接入模式',
     'rs_def_reach': '映射口默认模式', 'rs_tls': '控制通道 TLS', 'tls_auto': '自动生成自签', 'tls_file': '自定义证书',
     'ph_tls_cert': '证书文件路径 (PEM)', 'ph_tls_key': '私钥文件路径 (PEM)',
     'ph_client_wl': '逗号分隔，空=全放行', 'ph_client_bl': '逗号分隔，空=不拦截',
     'ph_visitor_wl': '逗号分隔，空=全放行', 'ph_visitor_bl': '逗号分隔，空=不拦截',
     'ph_trusted_proxies': '默认信任 127.0.0.1,::1',
-    'hint_relay_srv': '兼容标准 v1 映射客户端直连。控制口和每个中继端口均受全局防火墙与本地/局域网/互联网模式控制；约 1-3 秒热生效。',
     'col_client_id': '客户端 ID', 'col_allowed_ports': '允许端口范围', 'col_client_status': '状态', 'col_streams': '活跃流',
     'ph_client_id': '例如 pc1 / branch-a', 'ph_client_tok_opt': '留空自动生成强随机 Token', 'ph_allowed_ports': '默认 1000-65535',
     'hint_relay_clients': 'Token 仅以 PBKDF2 哈希入库（零明文落盘）；自动生成或重置时仅展示一次，请妥善保存到客户端。',
@@ -865,7 +868,6 @@ const I18N = {
     'rm_tls_insecure': '跳过证书校验', 'ph_rm_ca': '可选 (PEM)', 'rm_reconnect': '立即重连', 'rm_logs_title': '连接日志',
     'ph_rm_r_pub': '远端端口', 'ph_rm_r_host': '目标主机', 'ph_rm_r_port': '目标端口',
     'inj_none': '不注入', 'inj_http': 'HTTP 头 (X-Real-Ip/XFF)', 'inj_proxy_v2': 'PROXY Protocol v2',
-    'hint_relay_rules': '将本地或内网目标端口映射到远端中继服务器；当对端为 PortFleet v2 服务端时，可按规则注入真实访客 IP 给内网服务。',
     'rs_running_info': '运行中', 'rm_status_info': '状态：{s} · 对端：{p} · 活跃流：{n}{e}',
     'st_disabled': '未启用', 'st_disconnected': '未连接', 'st_connecting': '连接中', 'st_connected': '已连接', 'st_reconnecting': '重连中', 'st_busy': '会话占用退避中', 'st_denied': '认证被拒',
     'st_online': '在线', 'st_offline': '离线', 'st_stopped': '未运行',
@@ -1409,7 +1411,8 @@ async function loadAll() {
     [t('stat_relay_srv'), rsCfg.enabled ? (rsSt.running ? t('running') : (t('stopped') + (rsSt.error ? ' (' + esc(rsSt.error) + ')' : ''))) : t('st_disabled')],
     [t('stat_relay_clients'), rsSt.online_count || 0],
     [t('stat_relay_streams'), rsSt.total_streams || 0],
-    [t('stat_relay_cli'), t(rmStateKey)]
+    [t('stat_relay_cli'), t(rmStateKey)],
+    [t('stat_client_streams'), rcSt.active_streams || 0]
   ].map(card).join('');
 
   $('ports-list').innerHTML = s.ports.map((p, i) => `
@@ -1632,6 +1635,10 @@ function fwSetMode() {
 /* ===================== 端口映射（二级菜单：中继服务端 / 映射客户端） ===================== */
 let _rsInited = false;
 let _rmInited = false;
+let _rsLogDate = '';
+let _rmLogDate = '';
+let _rsLogLines = null;
+let _rmLogLines = null;
 let _relaySub = 'server';
 let _rsTab = 'online';
 let _relayPortsCache = [];
@@ -1639,6 +1646,62 @@ let _relayClientsCache = [];
 let _relayOnlineCache = [];
 let _relayRulesCache = [];
 let _shownTokenVal = '';
+
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+function ensureLogDateInit() {
+  const td = todayStr();
+  if (!_rsLogDate) _rsLogDate = td;
+  if (!_rmLogDate) _rmLogDate = td;
+  const ri = $('rs-log-date');
+  if (ri && !ri.value) ri.value = _rsLogDate;
+  const mi = $('rm-log-date');
+  if (mi && !mi.value) mi.value = _rmLogDate;
+}
+
+function renderLogBox(elId, lines, dateStr, fallbackLines) {
+  const el = $(elId);
+  if (!el) return;
+  const arr = (lines && lines.length) ? lines : (dateStr === todayStr() && fallbackLines && fallbackLines.length ? fallbackLines : []);
+  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+  el.textContent = arr.length ? arr.join('\n') : t('no_server_logs', {d: dateStr || todayStr()});
+  if (atBottom) el.scrollTop = el.scrollHeight;
+}
+
+async function loadRelayLogs(target) {
+  ensureLogDateInit();
+  const isSrv = target === 'server';
+  const inp = $(isSrv ? 'rs-log-date' : 'rm-log-date');
+  const d = (inp && inp.value) ? inp.value : (isSrv ? _rsLogDate : _rmLogDate);
+  if (isSrv) _rsLogDate = d; else _rmLogDate = d;
+  try {
+    const r = await api('/api/admin/relay-logs?target=' + target + '&date=' + encodeURIComponent(d) + '&lines=400');
+    if (r && r.ok) {
+      if (isSrv) {
+        _rsLogLines = r.logs || [];
+        renderLogBox('rs-logs', _rsLogLines, d, (window._lastState && window._lastState.relay_server_status && window._lastState.relay_server_status.logs) || []);
+      } else {
+        _rmLogLines = r.logs || [];
+        renderLogBox('rm-logs', _rmLogLines, d, (window._lastState && window._lastState.relay_client_status && window._lastState.relay_client_status.logs) || []);
+      }
+    }
+  } catch (e) {}
+}
+
+function onRelayLogDateChange(target) {
+  loadRelayLogs(target);
+}
+
+function setRelayLogToday(target) {
+  const td = todayStr();
+  const inp = $(target === 'server' ? 'rs-log-date' : 'rm-log-date');
+  if (inp) inp.value = td;
+  if (target === 'server') _rsLogDate = td; else _rmLogDate = td;
+  loadRelayLogs(target);
+}
 
 function showRelaySub(sub) {
   _relaySub = sub === 'client' ? 'client' : 'server';
@@ -1776,12 +1839,10 @@ function renderRelayViews(s, forceForm) {
       `<td><span class="del" style="color:#38bdf8;margin-left:0" onclick="openRelayPortEditor(${i})">${t('edit_policy')}</span></td></tr>`;
   }).join('') || `<tr><td colspan="7" style="color:#64748b">${t('no_relay_ports')}</td></tr>`;
 
-  // ---- 中继服务端：实时日志 ----
-  const rsLogs = rsSt.logs || [];
-  const rsLogEl = $('rs-logs');
-  const rsAtBottom = rsLogEl.scrollHeight - rsLogEl.scrollTop - rsLogEl.clientHeight < 30;
-  rsLogEl.textContent = rsLogs.length ? rsLogs.join('\n') : t('no_server_logs');
-  if (rsAtBottom) rsLogEl.scrollTop = rsLogEl.scrollHeight;
+  // ---- 中继服务端：按天运行日志 ----
+  ensureLogDateInit();
+  renderLogBox('rs-logs', _rsLogLines, _rsLogDate, rsSt.logs || []);
+  if (_rsLogLines === null) loadRelayLogs('server');
 
   // ---- 映射客户端：顶部主控栏 ----
   $('rm-dot').className = dotCls(rmDotKind);
@@ -1818,12 +1879,10 @@ function renderRelayViews(s, forceForm) {
       `<td><span class="del" style="margin-left:0" onclick="delRelayRule(${i})">${t('del')}</span></td></tr>`;
   }).join('') || `<tr><td colspan="4" style="color:#64748b">${t('no_relay_rules')}</td></tr>`;
 
-  // ---- 映射客户端：连接日志 ----
-  const logs = rcSt.logs || [];
-  const rmLogEl = $('rm-logs');
-  const rmAtBottom = rmLogEl.scrollHeight - rmLogEl.scrollTop - rmLogEl.clientHeight < 30;
-  rmLogEl.textContent = logs.length ? logs.join('\n') : '-';
-  if (rmAtBottom) rmLogEl.scrollTop = rmLogEl.scrollHeight;
+  // ---- 映射客户端：按天连接日志 ----
+  ensureLogDateInit();
+  renderLogBox('rm-logs', _rmLogLines, _rmLogDate, rcSt.logs || []);
+  if (_rmLogLines === null) loadRelayLogs('client');
 }
 
 async function toggleRelayServer() {
@@ -1833,8 +1892,15 @@ async function toggleRelayServer() {
 }
 
 async function clearRelayServerLogs() {
+  _rsLogLines = [];
+  $('rs-logs').textContent = t('no_server_logs', {d: _rsLogDate || todayStr()});
   await api('/api/admin/relay-server', {action: 'clear_logs'});
-  setTimeout(loadAll, 400);
+}
+
+async function clearRelayClientLogs() {
+  _rmLogLines = [];
+  $('rm-logs').textContent = t('no_server_logs', {d: _rmLogDate || todayStr()});
+  await api('/api/admin/relay-client', {action: 'clear_logs'});
 }
 
 async function saveRelayServer() {
@@ -2018,8 +2084,9 @@ async function toggleRelayClientConn() {
 }
 
 async function clearRelayClientLogs() {
+  _rmLogLines = [];
+  $('rm-logs').textContent = t('no_server_logs', {d: _rmLogDate || todayStr()});
   await api('/api/admin/relay-client', {action: 'clear_logs'});
-  setTimeout(loadAll, 400);
 }
 
 async function saveRelayClientCfg() {
@@ -2078,7 +2145,13 @@ async function delRelayRule(i) {
 applyLang(LANG);
 loadAll();
 setInterval(loadAll, 60000);
-setInterval(() => { if (window._tab === 'relay') loadAll(); }, 8000);
+setInterval(() => {
+  if (window._tab === 'relay') {
+    loadAll();
+    if (_relaySub === 'server' && _rsLogDate === todayStr()) loadRelayLogs('server');
+    if (_relaySub === 'client' && _rmLogDate === todayStr()) loadRelayLogs('client');
+  }
+}, 8000);
 
 let _pwCb = null;
 function askAdminPw(cb) {

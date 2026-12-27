@@ -2065,6 +2065,27 @@ def admin_relay_client():
     return jsonify(ok=False, error=T('未知操作', 'Unknown action.'))
 
 
+@app.route('/api/admin/relay-logs', methods=['GET'])
+def admin_relay_logs():
+    """Read daily archived logs for relay server or relay client by YYYY-MM-DD date."""
+    if not require_admin():
+        return jsonify(ok=False, error='unauthorized'), 401
+    target = (request.args.get('target') or 'server').strip().lower()
+    if target not in ('server', 'client'):
+        return jsonify(ok=False, error=T('日志类型必须是 server 或 client', 'Target must be server or client.')), 400
+    date_str = (request.args.get('date') or '').strip()
+    if date_str and not __import__('re').match(r'^\d{4}-\d{2}-\d{2}$', date_str):
+        return jsonify(ok=False, error=T('日期格式错误', 'Invalid date format.')), 400
+    try:
+        max_lines = min(2000, max(50, int(request.args.get('lines') or 400)))
+    except (TypeError, ValueError):
+        max_lines = 400
+    today = time.strftime('%Y-%m-%d')
+    dates = _rc.list_relay_log_dates(target)
+    day, lines = _rc.read_relay_log_lines(target, date_str or today, max_lines=max_lines)
+    return jsonify(ok=True, target=target, date=day, today=today, dates=dates, logs=lines)
+
+
 def clear_all_sessions(db):
     """服务启动=全部登录作废（2026-12-11 规则：关浏览器即失效 + 服务重启即失效）。返回清除条数。"""
     n = db.execute('DELETE FROM sessions').rowcount

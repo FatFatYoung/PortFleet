@@ -75,15 +75,73 @@ def ensure_sys_path():
         sys.path.insert(0, _SRC_DIR)
 
 
+def _relay_log_prefix(target):
+    t = str(target or '').strip().lower()
+    if t in ('relay_server', 'relay-server', 'server'):
+        return 'relay-server', 'relay_server'
+    if t in ('relay_client', 'relay-client', 'client'):
+        return 'relay-client', 'relay_client'
+    return t, t
+
+
+def relay_log_path(target, date_str=''):
+    """Return full path for daily relay log file: logs/<relay-server|relay-client>-YYYY-MM-DD.log."""
+    prefix, _ = _relay_log_prefix(target)
+    day = str(date_str or '').strip()
+    if not day:
+        day = time.strftime('%Y-%m-%d')
+    return os.path.join(LOG_DIR, '%s-%s.log' % (prefix, day))
+
+
 def log_line(tag, msg):
-    """Append a timestamped line to logs/<tag>.log without throwing."""
+    """Append a timestamped line to daily log file logs/<relay-server|relay-client>-YYYY-MM-DD.log."""
     try:
-        line = '%s [%s] %s\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), tag, msg)
+        _, log_tag = _relay_log_prefix(tag)
+        day = time.strftime('%Y-%m-%d')
+        line = '%s [%s] %s\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), log_tag, msg)
         os.makedirs(LOG_DIR, exist_ok=True)
-        with open(os.path.join(LOG_DIR, tag + '.log'), 'a', encoding='utf-8', errors='replace') as f:
+        path = os.path.join(LOG_DIR, '%s-%s.log' % (prefix := _relay_log_prefix(tag)[0], day))
+        with open(path, 'a', encoding='utf-8', errors='replace') as f:
             f.write(line)
     except Exception:
         pass
+
+
+def list_relay_log_dates(target):
+    """Return sorted (newest-first) list of available YYYY-MM-DD dates for server/client relay logs."""
+    import re
+    prefix, _ = _relay_log_prefix(target)
+    today = time.strftime('%Y-%m-%d')
+    found = set([today])
+    try:
+        if os.path.isdir(LOG_DIR):
+            pat = re.compile(r'^' + re.escape(prefix) + r'-(\d{4}-\d{2}-\d{2})\.log$')
+            for fn in os.listdir(LOG_DIR):
+                m = pat.match(fn)
+                if m:
+                    found.add(m.group(1))
+    except Exception:
+        pass
+    return sorted(found, reverse=True)
+
+
+def read_relay_log_lines(target, date_str='', max_lines=400):
+    """Read up to max_lines from the tail of a daily relay log file for date_str (YYYY-MM-DD)."""
+    import re
+    day = str(date_str or '').strip() or time.strftime('%Y-%m-%d')
+    if not re.match(r'^\d{4}-\d{2}-\d{2}$', day):
+        return day, []
+    path = relay_log_path(target, day)
+    if not os.path.isfile(path):
+        return day, []
+    try:
+        with open(path, 'r', encoding='utf-8', errors='replace') as f:
+            lines = [ln.rstrip('\r\n') for ln in f if ln.strip()]
+        if max_lines and len(lines) > max_lines:
+            lines = lines[-max_lines:]
+        return day, lines
+    except Exception:
+        return day, []
 
 
 def load_json(path, default=None):

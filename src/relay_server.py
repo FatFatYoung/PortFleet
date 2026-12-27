@@ -386,7 +386,7 @@ class RelayServerEngine:
                 effective = {}
                 for rkey, entry in desired.items():
                     if int(entry['listen']) in manual_listens:
-                        rc.log_line('relay_server', 'skip gateway_ports sync for %s: conflicts with manual takeover port %s' % (rkey, entry['listen']))
+                        self._add_log('skip gateway_ports sync for %s: conflicts with manual takeover port %s' % (rkey, entry['listen']))
                         continue
                     effective[rkey] = entry
                 if existing_relay == effective:
@@ -406,9 +406,9 @@ class RelayServerEngine:
                 rc.save_json_atomic(rc.CONFIG_PATH, cur2)
                 self.bound_relay_keys = set(effective.keys())
                 self.last_cfg_mtime = rc.config_mtime()
-                rc.log_line('relay_server', 'synced gateway_ports relay entries: %s' % ','.join(sorted(self.bound_relay_keys)) or '(none)')
+                self._add_log('synced gateway_ports relay entries: %s' % (','.join(sorted(self.bound_relay_keys)) or '(none)'))
         except Exception as e:
-            rc.log_line('relay_server', 'sync gateway_ports failed: %s' % e)
+            self._add_log('sync gateway_ports failed: %s' % e)
         finally:
             self._syncing_gateway_ports = False
 
@@ -724,11 +724,11 @@ class RelayServerEngine:
                 if not (1 <= pport <= 65535) or not (1 <= tport <= 65535) or not thost:
                     continue
                 if not _port_allowed(pport, sess.allowed_ports):
-                    rc.log_line('relay_server', 'sync rule denied by allowed_ports: %s port %d' % (sess.client_id, pport))
+                    self._add_log('sync rule denied by allowed_ports: %s port %d' % (sess.client_id, pport))
                     continue
                 ok, reason = self._port_available_for_client(sess.client_id, pport)
                 if not ok:
-                    rc.log_line('relay_server', 'sync rule denied for %s:%d (%s)' % (sess.client_id, pport, reason))
+                    self._add_log('sync rule denied for %s:%d (%s)' % (sess.client_id, pport, reason))
                     continue
                 clean.append({'public_port': pport, 'target_host': thost, 'target_port': tport})
             # Deduplicate by public_port
@@ -751,11 +751,11 @@ class RelayServerEngine:
             if not (1 <= pport <= 65535) or not (1 <= tport <= 65535) or not thost:
                 return
             if not _port_allowed(pport, sess.allowed_ports):
-                rc.log_line('relay_server', 'add rule denied by allowed_ports: %s port %d' % (sess.client_id, pport))
+                self._add_log('add rule denied by allowed_ports: %s port %d' % (sess.client_id, pport))
                 return
             ok, reason = self._port_available_for_client(sess.client_id, pport)
             if not ok:
-                rc.log_line('relay_server', 'add rule denied for %s:%d (%s)' % (sess.client_id, pport, reason))
+                self._add_log('add rule denied for %s:%d (%s)' % (sess.client_id, pport, reason))
                 return
             sess.rules = [x for x in sess.rules if x['public_port'] != pport]
             new_rule = {'public_port': pport, 'target_host': thost, 'target_port': tport}
@@ -782,7 +782,7 @@ class RelayServerEngine:
                 try:
                     data = await asyncio.wait_for(sess.reader.read(65536), timeout=CLIENT_HEARTBEAT_TIMEOUT)
                 except asyncio.TimeoutError:
-                    rc.log_line('relay_server', 'client heartbeat timeout: %s (conn_id=%d, pkts=%d, hb=%d)' % (
+                    self._add_log('client heartbeat timeout: %s (conn_id=%d, pkts=%d, hb=%d)' % (
                         sess.client_id, sess.conn_id, sess.pkt_count, sess.hb_count))
                     break
                 if not data:
@@ -810,7 +810,7 @@ class RelayServerEngine:
         except asyncio.CancelledError:
             pass
         except Exception as e:
-            rc.log_line('relay_server', 'client read error (%s): %s' % (sess.client_id, e))
+            self._add_log('client read error (%s): %s' % (sess.client_id, e))
         finally:
             sess.connected = False
 
@@ -841,7 +841,7 @@ class RelayServerEngine:
         ok, reason = self._port_available_for_client(sess.client_id, pport)
         if not ok:
             sess.listener_errors[pport] = reason
-            rc.log_line('relay_server', 'cannot listen %s:%d: %s' % (sess.client_id, pport, reason))
+            self._add_log('cannot listen %s:%d: %s' % (sess.client_id, pport, reason))
             return
 
         if pol['proto'] == 'web_auth':
@@ -865,7 +865,7 @@ class RelayServerEngine:
                     pass
                 self.used_bridge_ports.pop(bport, None)
                 sess.listener_errors[pport] = 'bridge bind failed: %s' % e
-                rc.log_line('relay_server', 'bridge bind failed for %s:%d (127.0.0.1:%d): %s' % (sess.client_id, pport, bport, e))
+                self._add_log('bridge bind failed for %s:%d (127.0.0.1:%d): %s' % (sess.client_id, pport, bport, e))
                 return
             self.used_public_ports[pport] = sess.client_id
             self.used_bridge_ports[bport] = (sess.client_id, pport)
@@ -875,7 +875,7 @@ class RelayServerEngine:
                 'sig': sig, 'policy': pol, 'rule': rule,
             }
             sess.listener_errors.pop(pport, None)
-            rc.log_line('relay_server', 'web_auth bridge ready: %s:%d -> 127.0.0.1:%d' % (sess.client_id, pport, bport))
+            self._add_log('web_auth bridge ready: %s:%d -> 127.0.0.1:%d' % (sess.client_id, pport, bport))
             return
 
         # Pure TCP relay mode
@@ -894,7 +894,7 @@ class RelayServerEngine:
             except Exception:
                 pass
             sess.listener_errors[pport] = 'bind failed: %s' % e
-            rc.log_line('relay_server', 'listen failed for %s:%d: %s' % (sess.client_id, pport, e))
+            self._add_log('listen failed for %s:%d: %s' % (sess.client_id, pport, e))
             return
         self.used_public_ports[pport] = sess.client_id
         sess.rule_listeners[pport] = {
@@ -902,7 +902,7 @@ class RelayServerEngine:
             'sig': sig, 'policy': pol, 'rule': rule,
         }
         sess.listener_errors.pop(pport, None)
-        rc.log_line('relay_server', 'TCP relay listening on 0.0.0.0:%d (%s -> %s:%d)' % (
+        self._add_log('TCP relay listening on 0.0.0.0:%d (%s -> %s:%d)' % (
             pport, sess.client_id, rule['target_host'], rule['target_port']))
 
     async def _stop_rule_listener(self, sess, pport):
