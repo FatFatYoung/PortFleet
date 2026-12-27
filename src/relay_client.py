@@ -259,10 +259,17 @@ class RelayClientEngine:
                     str(c.get('tls_ca_file') or '').strip(),
                     bool(c.get('tls_insecure_skip_verify', False)),
                 )
-            reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(host, port, ssl=ssl_ctx),
-                timeout=CONNECT_TIMEOUT,
-            )
+            try:
+                reader, writer = await asyncio.wait_for(
+                    asyncio.open_connection(host, port, ssl=ssl_ctx),
+                    timeout=CONNECT_TIMEOUT,
+                )
+            except asyncio.TimeoutError:
+                self._last_reconnect_status = 'error'
+                self.last_error = 'TCP connect timeout to %s:%d (TCP handshake timed out - check server port listening, Windows Firewall, and cloud security group)' % (host, port)
+                self.state = 'reconnecting'
+                self._add_log('connect failed: ' + self.last_error)
+                return False
             sock = writer.get_extra_info('socket')
             if sock:
                 try:
@@ -286,7 +293,16 @@ class RelayClientEngine:
             await writer.drain()
             writer.write((token + '\n').encode('utf-8'))
             await writer.drain()
-            resp_raw = await asyncio.wait_for(reader.readline(), timeout=CONNECT_TIMEOUT)
+            try:
+                resp_raw = await asyncio.wait_for(reader.readline(), timeout=CONNECT_TIMEOUT)
+            except asyncio.TimeoutError:
+                self._last_reconnect_status = 'error'
+                self.last_error = 'handshake timeout waiting for server reply from %s:%d (TCP connected, server did not respond within %ds)' % (host, port, CONNECT_TIMEOUT)
+                self.state = 'reconnecting'
+                self._add_log('connect failed: ' + self.last_error)
+                if writer and not writer.is_closing():
+                    writer.close()
+                return False
             resp = resp_raw.decode('utf-8', errors='replace').strip() if resp_raw else ''
 
             if resp == 'BUSY':

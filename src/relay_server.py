@@ -462,17 +462,16 @@ class RelayServerEngine:
                 self._add_log(self.control_error)
                 return
 
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            sock.bind(('0.0.0.0', port))
-            sock.listen(128)
-            srv = await asyncio.start_server(self._handle_client_conn, sock=sock, ssl=ssl_ctx)
+            srv = await asyncio.start_server(
+                self._handle_client_conn,
+                host='0.0.0.0',
+                port=port,
+                ssl=ssl_ctx,
+                reuse_address=True,
+                backlog=128,
+            )
         except Exception as e:
-            try:
-                sock.close()
-            except Exception:
-                pass
             self.control_error = 'bind control port %d failed: %s' % (port, e)
             self._add_log(self.control_error)
             return
