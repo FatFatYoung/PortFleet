@@ -16,6 +16,7 @@ capabilities:
   - Live hot-reload of config.json and admin commands without restarting the service
 """
 import asyncio
+import collections
 import itertools
 import json
 import os
@@ -193,6 +194,12 @@ class RelayServerEngine:
         self.last_rebind_try = 0.0
         self.bound_relay_keys = set()  # relay keys currently linked into gateway_ports
         self._syncing_gateway_ports = False
+        self.ring_logs = collections.deque(maxlen=60)
+
+    def _add_log(self, msg):
+        ts = time.strftime('%H:%M:%S')
+        self.ring_logs.append('[%s] %s' % (ts, msg))
+        rc.log_line('relay_server', msg)
 
     def _ip_fields(self, ip):
         return lan_public(ip, self.public_egress_ip)
@@ -410,7 +417,8 @@ class RelayServerEngine:
     async def _start_control_server(self):
         enabled = bool(self.rs_cfg.get('enabled'))
         if not enabled:
-            if self.control_server:
+            if self.control_server or self.clients:
+                self._add_log('relay server stopped')
                 await self._stop_all()
             self.control_error = ''
             return
@@ -451,7 +459,7 @@ class RelayServerEngine:
                 ssl_ctx = rc.build_server_ssl_context(self.rs_cfg)
             except Exception as e:
                 self.control_error = 'TLS error: %s' % e
-                rc.log_line('relay_server', self.control_error)
+                self._add_log(self.control_error)
                 return
 
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -466,13 +474,13 @@ class RelayServerEngine:
             except Exception:
                 pass
             self.control_error = 'bind control port %d failed: %s' % (port, e)
-            rc.log_line('relay_server', self.control_error)
+            self._add_log(self.control_error)
             return
 
         self.control_server = srv
         self.control_sig = tls_sig
         self.control_error = ''
-        rc.log_line('relay_server', 'control server listening on 0.0.0.0:%d (tls=%s)' % (port, bool(ssl_ctx)))
+        self._add_log('control server listening on 0.0.0.0:%d (tls=%s)' % (port, bool(ssl_ctx)))
 
     async def _close_control_server(self):
         if self.control_server:
@@ -528,7 +536,7 @@ class RelayServerEngine:
             write_event('relay', action='control_denied', reason='reach_mode:%s' % cls_name,
                         client_id='', port=cport, client_ip=peer_ip,
                         relay_port=peer_port, **egress)
-            rc.log_line('relay_server', 'control connection denied by reach_mode=%s from %s' % (ctrl_reach, peer_ip))
+            self._add_log('control connection denied by reach_mode=%s from %s' % (ctrl_reach, peer_ip))
             _close()
             return
 
@@ -579,7 +587,7 @@ class RelayServerEngine:
                 self._record_fail(peer_ip)
                 write_event('relay', action='auth_failed', client_id=client_id, port=cport,
                             client_ip=peer_ip, relay_port=peer_port, **egress)
-                rc.log_line('relay_server', 'auth failed for client_id=%s from %s' % (client_id, peer_ip))
+                self._add_log('auth failed for client_id=%s from %s' % (client_id, peer_ip))
                 try:
                     writer.write(b'DENIED\n')
                     await writer.drain()
@@ -592,7 +600,7 @@ class RelayServerEngine:
             if client_id in self.clients:
                 write_event('relay', action='busy_rejected', client_id=client_id, port=cport,
                             client_ip=peer_ip, relay_port=peer_port, **egress)
-                rc.log_line('relay_server', 'duplicate client_id=%s from %s rejected with BUSY' % (client_id, peer_ip))
+                self._add_log('duplicate client_id=%s from %s rejected with BUSY' % (client_id, peer_ip))
                 try:
                     writer.write(b'BUSY\n')
                     await writer.drain()
@@ -626,7 +634,7 @@ class RelayServerEngine:
                 egress=egress,
             )
             self.clients[client_id] = sess
-            rc.log_line('relay_server', 'client connected: %s (conn_id=%d, peer=%s:%d)' % (
+            self._add_log('client connected: %s (conn_id=%d, peer=%s:%d)' % (
                 client_id, sess.conn_id, peer_ip, peer_port))
             write_event('relay', action='client_connect', client_id=client_id, port=cport,
                         conn_id=sess.conn_id, client_ip=peer_ip, relay_port=peer_port, **egress)
@@ -636,7 +644,7 @@ class RelayServerEngine:
             try:
                 chunk = await asyncio.wait_for(reader.read(65536), timeout=CLIENT_HEARTBEAT_TIMEOUT)
             except asyncio.TimeoutError:
-                rc.log_line('relay_server', 'initial sync timeout for client_id=%s' % client_id)
+                self._add_log('initial sync timeout for client_id=%s' % client_id)
                 return
             if not chunk:
                 return
@@ -669,7 +677,7 @@ class RelayServerEngine:
         except asyncio.CancelledError:
             pass
         except Exception as e:
-            rc.log_line('relay_server', 'client handler error (%s): %s' % (client_id or peer_ip, e))
+            self._add_log('client handler error (%s): %s' % (client_id or peer_ip, e))
         finally:
             if sess is not None:
                 cur = self.clients.get(client_id)
@@ -679,7 +687,7 @@ class RelayServerEngine:
                     await self._sync_gateway_ports()
                     write_event('relay', action='client_disconnect', client_id=client_id,
                                 conn_id=sess.conn_id, client_ip=peer_ip, relay_port=peer_port, **egress)
-                    rc.log_line('relay_server', 'client disconnected: %s (conn_id=%d)' % (client_id, sess.conn_id))
+                    self._add_log('client disconnected: %s (conn_id=%d)' % (client_id, sess.conn_id))
                     self._write_status()
             else:
                 _close()
@@ -1108,6 +1116,8 @@ class RelayServerEngine:
             return
 
         egress = self._ip_fields(visitor_ip)
+        self._add_log('stream #%d %s:%d -> %s (%s, visitor=%s)' % (
+            sid, sess.client_id, pport, '%s:%d' % (thost, tport), pol['proto'], visitor_ip))
         write_event('relay', action='stream_open', client_id=sess.client_id, port=pport,
                     proto=pol['proto'], client_ip=visitor_ip, relay_port=peer_port,
                     target='%s:%d' % (thost, tport), **egress)
@@ -1168,7 +1178,7 @@ class RelayServerEngine:
         sess = self.clients.pop(client_id, None)
         if not sess:
             return
-        rc.log_line('relay_server', 'dropping client %s (%s)' % (client_id, reason))
+        self._add_log('dropping client %s (%s)' % (client_id, reason))
         try:
             if sess.writer and not sess.writer.is_closing():
                 sess.writer.close()
@@ -1195,6 +1205,9 @@ class RelayServerEngine:
             for sess in list(self.clients.values()):
                 await self._reconcile_client_listeners(sess)
             await self._sync_gateway_ports()
+        elif action == 'clear_logs':
+            self.ring_logs.clear()
+            self._write_status(force=True)
 
     def _write_status(self, force=False):
         now = time.time()
@@ -1262,6 +1275,7 @@ class RelayServerEngine:
             'total_streams': self.total_streams,
             'total_rx': self.total_rx,
             'total_tx': self.total_tx,
+            'logs': list(self.ring_logs)[-40:],
         })
 
     async def run_forever(self):
@@ -1270,7 +1284,7 @@ class RelayServerEngine:
         self._reload_policy(cfg)
         self.last_cfg_mtime = rc.config_mtime()
         self._write_status(force=True)
-        rc.log_line('relay_server', 'PortFleet relay_server started v2.0.0.0')
+        self._add_log('PortFleet relay_server started v2.0.0.0')
 
         while True:
             try:

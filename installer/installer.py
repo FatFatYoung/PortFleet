@@ -212,6 +212,31 @@ def install_steps(step, T, lang='en'):
         os.replace(tmp, cfgp)
     except Exception:
         pass
+    # Clean stale update_state.json from previous installs so upgrading via the
+    # installer does not immediately show an old failed/incomplete-update banner.
+    try:
+        usp = os.path.join(dst, 'src', 'update_state.json')
+        if os.path.exists(usp):
+            with open(usp, 'r', encoding='utf-8') as f:
+                ust = json.load(f)
+            if isinstance(ust, dict):
+                ust['result'] = ''
+                ust['to'] = ''
+                ust['error'] = ''
+                ust.pop('dismissed_error', None)
+                uu = ust.get('upd')
+                if isinstance(uu, dict):
+                    if uu.get('state') in ('failed', 'downloading', 'installing'):
+                        uu['state'] = 'idle'
+                        uu['error'] = ''
+                        uu.pop('hb', None)
+                        uu.pop('installAt', None)
+                utmp = usp + '.tmp'
+                with open(utmp, 'w', encoding='utf-8') as f:
+                    json.dump(ust, f, ensure_ascii=False, indent=2)
+                os.replace(utmp, usp)
+    except Exception:
+        pass
     exe = os.path.join(dst, 'PortFleet.exe')
     if not os.path.exists(exe):
         raise RuntimeError(T['err_mainexe'] % exe)

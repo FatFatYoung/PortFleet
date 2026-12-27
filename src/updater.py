@@ -116,24 +116,102 @@ def _meta(**kw):
     _save_state(st)
 
 
+def _clear_state(st, keep_skipped=True):
+    """Clear stale/failed update error and reset state machine to idle."""
+    st['result'] = ''
+    st['to'] = ''
+    st['error'] = ''
+    st.pop('dismissed_error', None)
+    u = st.get('upd') if isinstance(st.get('upd'), dict) else {}
+    if u.get('state') in ('failed', 'downloading', 'installing'):
+        u['state'] = 'idle'
+        u['error'] = ''
+        u.pop('hb', None)
+        u.pop('installAt', None)
+    st['upd'] = u
+    _save_state(st)
+    CHECK_CACHE['result'] = None
+
+
+def _is_obsolete_target(ver):
+    """Return True if ver is a valid version <= currently running VERSION (obsolete failure)."""
+    s = str(ver or '').strip().lstrip('vV')
+    if not s:
+        return False
+    vt = ver_tuple(s)
+    if vt == (0, 0, 0, 0):
+        return False
+    return vt <= ver_tuple(VERSION)
+
+
 def _heal_stale():
-    """陈旧 downloading/installing 自愈成 failed（换手续/下载进程没了回信，含旧版本无 hb 的残留状态），
-    入口不卡死、横幅走 failed 自然恢复。"""
-    u = _upd()
+    """Heal stale downloading/installing state.
+
+    If the target version is already <= running VERSION (e.g. manually upgraded or
+    reinstalled to a newer version), clear the stale state cleanly to idle instead
+    of reporting a false failure. Otherwise, if a genuine active update has had no
+    heartbeat for >30 minutes, transition once to failed and clear stale timestamps.
+    """
+    st = load_state()
+    u = st.get('upd') if isinstance(st.get('upd'), dict) else {}
+    changed = False
+    # Obsolete failure record from a previous install or older target version -> clear automatically
+    if st.get('result') == 'failed':
+        fail_to = st.get('to') or u.get('latest') or ''
+        if _is_obsolete_target(fail_to):
+            st['result'] = ''
+            st['to'] = ''
+            st['error'] = ''
+            st.pop('dismissed_error', None)
+            if u.get('state') == 'failed':
+                u['state'] = 'idle'
+                u['error'] = ''
+            st['upd'] = u
+            changed = True
     if u.get('state') in ('downloading', 'installing'):
-        hb = u.get('hb') or u.get('installAt') or u.get('checkedAt') or 0
-        if not hb or time.time() - hb > 1800:
-            msg = T('升级进程未完成（详见 logs\\launcher.log 与 logs\\update-apply.log）',
-                    'Update process did not complete (see logs\\launcher.log and logs\\update-apply.log)')
-            _meta(result='failed', to=u.get('latest', ''), error=msg)
-            _upd_set(state='failed', error=msg)
+        latest = u.get('latest') or st.get('to') or ''
+        if _is_obsolete_target(latest):
+            st['result'] = ''
+            st['to'] = ''
+            st['error'] = ''
+            st.pop('dismissed_error', None)
+            u['state'] = 'idle'
+            u['error'] = ''
+            u.pop('hb', None)
+            u.pop('installAt', None)
+            st['upd'] = u
+            changed = True
+        else:
+            hb = u.get('hb') or u.get('installAt') or u.get('checkedAt') or 0
+            if not hb or time.time() - hb > 1800:
+                msg = T('升级进程未完成（详见 logs\\launcher.log 与 logs\\update-apply.log）',
+                        'Update process did not complete (see logs\\launcher.log and logs\\update-apply.log)')
+                st['result'] = 'failed'
+                st['to'] = latest
+                st['error'] = msg
+                u['state'] = 'failed'
+                u['error'] = msg
+                u.pop('hb', None)
+                u.pop('installAt', None)
+                st['upd'] = u
+                changed = True
+    if changed:
+        _save_state(st)
 
 
 def snapshot():
     """既定 updSnapshot 同款字段（前端更新模块只认这套）"""
     _heal_stale()
     st = load_state()
-    u = st.get('upd') or {}
+    u = st.get('upd') if isinstance(st.get('upd'), dict) else {}
+    last_res = st.get('result', '')
+    last_err = st.get('error', '')
+    if st.get('dismissed_error') and last_err == st.get('dismissed_error'):
+        last_res = ''
+        last_err = ''
+    if last_res == 'failed' and _is_obsolete_target(st.get('to') or u.get('latest') or ''):
+        last_res = ''
+        last_err = ''
     return {
         'state': u.get('state', 'idle'),
         'latest': u.get('latest', ''),
@@ -143,26 +221,65 @@ def snapshot():
         'dlBytes': u.get('dlBytes', 0),
         'current': VERSION,
         'skipped': [str(x) for x in (st.get('skipped') or [])],
-        'lastResult': st.get('result', ''),
-        'lastTo': st.get('to', ''),
-        'lastError': st.get('error', ''),
+        'lastResult': last_res,
+        'lastTo': st.get('to', '') if last_res else '',
+        'lastError': last_err,
     }
 
 
+def dismiss_error(ver=''):
+    """Permanently dismiss and clear any previous update failure banner."""
+    ver = str(ver or '').strip()
+    if ver.lower().startswith('v'):
+        ver = ver[1:]
+    st = load_state()
+    err = st.get('error') or ''
+    target = ver or str(st.get('to') or '').strip().lstrip('vV')
+    if target and not _is_obsolete_target(target):
+        skipped = [str(x) for x in (st.get('skipped') or [])]
+        if target not in skipped:
+            skipped.append(target)
+        st['skipped'] = skipped
+    if err:
+        st['dismissed_error'] = err
+    st['result'] = ''
+    st['to'] = ''
+    st['error'] = ''
+    u = st.get('upd') if isinstance(st.get('upd'), dict) else {}
+    if u.get('state') in ('failed', 'downloading', 'installing'):
+        u['state'] = 'idle'
+        u['error'] = ''
+        u.pop('hb', None)
+        u.pop('installAt', None)
+    st['upd'] = u
+    _save_state(st)
+    CHECK_CACHE['result'] = None
+
+
 def skip_version(ver):
-    """跳过此版本（既定语义：skipped 列表持久化，available 立落 idle）"""
+    """跳过此版本（同时彻底清除历史升级失败横幅与状态，防止叉后反复弹出）"""
     ver = str(ver or '').strip()
     if ver.lower().startswith('v'):
         ver = ver[1:]
     st = load_state()
     skipped = [str(x) for x in (st.get('skipped') or [])]
-    if ver and ver not in skipped:
+    if ver and not _is_obsolete_target(ver) and ver not in skipped:
         skipped.append(ver)
     st['skipped'] = skipped
+    if st.get('error'):
+        st['dismissed_error'] = st.get('error')
+    st['result'] = ''
+    st['to'] = ''
+    st['error'] = ''
+    u = st.get('upd') if isinstance(st.get('upd'), dict) else {}
+    if u.get('state') in ('available', 'failed', 'downloading', 'installing'):
+        u['state'] = 'idle'
+        u['error'] = ''
+        u.pop('hb', None)
+        u.pop('installAt', None)
+    st['upd'] = u
     _save_state(st)
     CHECK_CACHE['result'] = None
-    if _upd().get('state') == 'available':
-        _upd_set(state='idle')
 
 
 def _busy():

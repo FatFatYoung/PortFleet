@@ -666,8 +666,12 @@ class RelayClientEngine:
                 cmd, new_seq = rc.consume_cmd('client', self.last_cmd_seq)
                 if cmd:
                     self.last_cmd_seq = new_seq
-                    if (cmd.get('action') or '').strip().lower() == 'reconnect':
+                    act = (cmd.get('action') or '').strip().lower()
+                    if act == 'reconnect':
                         await self._apply_config(rc.load_config(), force_reconnect=True)
+                        self._write_status(force=True)
+                    elif act == 'clear_logs':
+                        self.ring_logs.clear()
                         self._write_status(force=True)
                 elif mtime != self.last_cfg_mtime:
                     self.last_cfg_mtime = mtime

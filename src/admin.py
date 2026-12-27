@@ -1018,6 +1018,7 @@ def admin_state():
                        'total_streams': int(rs_st.get('total_streams') or 0),
                        'total_rx': int(rs_st.get('total_rx') or 0),
                        'total_tx': int(rs_st.get('total_tx') or 0),
+                       'logs': rs_st.get('logs') or [],
                    },
                    relay_clients=relay_clients,
                    relay_ports=relay_ports,
@@ -1476,11 +1477,22 @@ def admin_update_skip():
     import updater
     data = request.get_json(force=True, silent=True) or {}
     ver = str(data.get('version') or '')
-    if not ver:
-        return jsonify(ok=False, error='missing version')
     updater.skip_version(ver)
     admin_audit('update_skip', ok=True, detail=ver)
     return jsonify(ok=True)
+
+
+@app.route('/api/admin/update-dismiss', methods=['POST'])
+def admin_update_dismiss():
+    if not require_admin():
+        return jsonify(ok=False, error='unauthorized'), 401
+    sys.path.insert(0, BASE_DIR)
+    import updater
+    data = request.get_json(force=True, silent=True) or {}
+    ver = str(data.get('version') or '')
+    updater.dismiss_error(ver)
+    admin_audit('update_dismiss', ok=True, detail=ver)
+    return jsonify(ok=True, **updater.snapshot())
 
 
 @app.route('/api/admin/admin-mode', methods=['POST'])
@@ -1664,6 +1676,26 @@ def admin_relay_server():
         send_relay_cmd('server', 'kick_client', client_id=cid)
         admin_audit('relay_client_kick', target=cid)
         return jsonify(ok=True)
+
+    if action == 'clear_logs':
+        send_relay_cmd('server', 'clear_logs')
+        return jsonify(ok=True)
+
+    if action == 'toggle':
+        new_en = (not rs.get('enabled')) if 'enabled' not in data else bool(data['enabled'])
+        if new_en:
+            try:
+                cport = int(rs.get('control_port', 8024))
+            except (TypeError, ValueError):
+                cport = 8024
+            cerr = port_conflict_error(cfg, cport, skip_relay_ctrl=True)
+            if cerr:
+                return jsonify(ok=False, error=cerr)
+        rs['enabled'] = new_en
+        cfg['relay_server'] = rs
+        save_config(cfg)
+        admin_audit('relay_server_toggle', detail='enabled=%s' % new_en)
+        return jsonify(ok=True, enabled=new_en)
 
     if action == 'save':
         if 'enabled' in data:
@@ -1926,6 +1958,24 @@ def admin_relay_client():
         send_relay_cmd('client', 'reconnect')
         admin_audit('relay_map_reconnect')
         return jsonify(ok=True)
+
+    if action == 'clear_logs':
+        send_relay_cmd('client', 'clear_logs')
+        return jsonify(ok=True)
+
+    if action == 'toggle':
+        new_en = (not rc_cfg.get('enabled')) if 'enabled' not in data else bool(data['enabled'])
+        if new_en:
+            if not rc_cfg.get('server_host') or not rc_cfg.get('client_id') or not rc_cfg.get('token'):
+                return jsonify(ok=False, error=T('请先在连接配置中填写服务端地址、客户端 ID 和 Token 并保存',
+                                                 'Configure server host, client ID and token first before connecting.'))
+        rc_cfg['enabled'] = new_en
+        cfg['relay_client'] = rc_cfg
+        save_config(cfg)
+        if new_en:
+            send_relay_cmd('client', 'reconnect')
+        admin_audit('relay_client_switch', detail='enabled=%s' % new_en)
+        return jsonify(ok=True, enabled=new_en)
 
     if action == 'save':
         if 'enabled' in data:

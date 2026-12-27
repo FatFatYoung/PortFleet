@@ -251,6 +251,17 @@ def watchdog_loop(auto_open=False):
         certgen.sync_all_certs()
     except Exception as e:
         log('cert sync skipped: %s' % e)
+    try:
+        import updater
+        updater._heal_stale()
+        # Clear obsolete failure record left over from previous version installs
+        st = updater.load_state()
+        u = st.get('upd') if isinstance(st.get('upd'), dict) else {}
+        if st.get('result') == 'failed' and (not (st.get('to') or u.get('latest')) or updater._is_obsolete_target(st.get('to') or u.get('latest'))):
+            updater._clear_state(st)
+            log('cleared obsolete failed update_state record')
+    except Exception as e:
+        log('update_state startup heal skipped: %s' % e)
     procs = start_components()
     strikes = dict.fromkeys(procs, 0)
     last_start = dict.fromkeys(procs, time.time())
