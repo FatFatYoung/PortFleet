@@ -55,6 +55,13 @@
   .inner-tabs a { padding:8px 14px; font-size:13px; color:#94a3b8; cursor:pointer; text-decoration:none; border-bottom:2px solid transparent; }
   .inner-tabs a.on { color:#38bdf8; font-weight:bold; border-bottom-color:#38bdf8; }
   .inner-tabs a:hover { color:#e2e8f0; }
+  .vis-subtabs { display:flex; gap:6px; margin-bottom:8px; }
+  .vis-subtabs a { padding:5px 12px; font-size:12px; border-radius:6px; background:#0f172a; border:1px solid #334155; color:#94a3b8; cursor:pointer; text-decoration:none; }
+  .vis-subtabs a.on { color:#fff; background:#334155; border-color:#38bdf8; font-weight:bold; }
+  .vis-box { background:#090f1d; border:1px solid #283548; border-radius:8px; padding:10px 12px; height:355px; overflow:auto; font-family:Consolas,monospace; font-size:12px; line-height:1.65; }
+  .vis-line-allow { color:#4ade80; }
+  .vis-line-deny { color:#f87171; }
+  .vis-ts { color:#94a3b8; }
   .form-grid { display:grid; grid-template-columns:128px minmax(0, 1fr); gap:10px 12px; align-items:center; font-size:13px; }
   .form-grid label.fk { color:#94a3b8; text-align:right; }
   .log-panel { display:flex; flex-direction:column; min-height:480px; }
@@ -351,6 +358,7 @@
             <a id="rs-tab-online" class="on" onclick="showRsTab('online')" data-i18n="itab_online">在线客户端</a>
             <a id="rs-tab-clients" onclick="showRsTab('clients')" data-i18n="itab_clients">客户端管理</a>
             <a id="rs-tab-ports" onclick="showRsTab('ports')" data-i18n="itab_ports">映射端口</a>
+            <a id="rs-tab-visitors" onclick="showRsTab('visitors')" data-i18n="itab_visitors">访客日志</a>
             <a id="rs-tab-settings" onclick="showRsTab('settings')" data-i18n="itab_settings">服务端设置</a>
           </div>
 
@@ -404,7 +412,26 @@
             <div class="muted" data-i18n="hint_relay_ports">纯 TCP 透传适用于 SSH/RDP/数据库/任意 TCP；Web 登录认证适用于 HTTP/HTTPS 穿透，启用后将自动接入 PortFleet 统一登录门与「端口管理 → 用户 ACL」。</div>
           </div>
 
-          <!-- 服务端子页 4：服务端设置 -->
+          <!-- 服务端子页 4：访客日志（对齐经典双子页签：放行记录 / 拦截记录，独立于接管端口日志） -->
+          <div id="rs-pane-visitors" class="rs-pane" style="display:none">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              <div style="font-size:13px;color:#cbd5e1" id="rs-vis-stats">-</div>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                <input type="date" id="rs-vis-date" onchange="onRelayVisDateChange()">
+                <button class="ghost" style="padding:4px 10px;font-size:12px" onclick="setRelayVisToday()" data-i18n="btn_today">今天</button>
+                <button class="ghost" style="padding:4px 10px;font-size:12px" onclick="loadRelayVisitors()" data-i18n="btn_refresh">刷新</button>
+                <button class="red" style="padding:4px 10px;font-size:12px" onclick="clearRelayVisitorDisplay()" data-i18n="btn_clear_display">清空显示</button>
+              </div>
+            </div>
+            <div class="vis-subtabs">
+              <a id="vis-tab-allowed" class="on" onclick="showVisSub('allowed')" data-i18n="vis_allowed">放行记录 (0)</a>
+              <a id="vis-tab-blocked" onclick="showVisSub('blocked')" data-i18n="vis_blocked">拦截记录 (0)</a>
+            </div>
+            <div id="rs-vis-allowed-box" class="vis-box"></div>
+            <div id="rs-vis-blocked-box" class="vis-box" style="display:none"></div>
+          </div>
+
+          <!-- 服务端子页 5：服务端设置 -->
           <div id="rs-pane-settings" class="rs-pane" style="display:none">
             <div class="form-grid">
               <label class="fk" data-i18n="rs_ctrl_port">控制端口</label>
@@ -732,7 +759,9 @@ const I18N = {
     'sec_status': 'Runtime Status', 'sec_ports': 'Takeover Ports (Websites)', 'sec_users': 'Users',
     'sec_acl': 'User Port Access (ACL)', 'sec_pass': 'Change My Password', 'sec_adminport': 'Admin Port Settings',
     'subtab_server': 'Relay Server', 'subtab_client': 'Mapping Client',
-    'itab_online': 'Online Clients', 'itab_clients': 'Client Management', 'itab_ports': 'Mapped Ports', 'itab_settings': 'Server Settings',
+    'itab_online': 'Online Clients', 'itab_clients': 'Client Management', 'itab_ports': 'Mapped Ports', 'itab_visitors': 'Visitor Log', 'itab_settings': 'Server Settings',
+    'btn_clear_display': 'Clear display', 'vis_allowed': 'Allowed', 'vis_blocked': 'Blocked',
+    'vis_stats_fmt': 'Blocked: {b} | Allowed: {a}', 'vis_allow_tag': '[ALLOW]', 'vis_block_tag': '[BLOCK]', 'vis_empty': 'No records for this date',
     'btn_start_server': 'Start server', 'btn_stop_server': 'Stop server', 'btn_refresh': 'Refresh', 'btn_clear_log': 'Clear', 'btn_today': 'Today',
     'btn_add_relay_client': 'Add client', 'btn_save_settings': 'Save settings', 'btn_save_cfg': 'Save config', 'btn_connect': 'Connect', 'btn_disconnect': 'Disconnect',
     'btn_copy_token': 'Copy token', 'toast_token_copied': 'Token copied',
@@ -839,7 +868,9 @@ const I18N = {
     'sec_status': '运行状态', 'sec_ports': '接管端口（网站）', 'sec_users': '用户管理',
     'sec_acl': '用户可访问端口（ACL）', 'sec_pass': '修改我的密码', 'sec_adminport': '管理端口设置',
     'subtab_server': '中继服务端', 'subtab_client': '映射客户端',
-    'itab_online': '在线客户端', 'itab_clients': '客户端管理', 'itab_ports': '映射端口', 'itab_settings': '服务端设置',
+    'itab_online': '在线客户端', 'itab_clients': '客户端管理', 'itab_ports': '映射端口', 'itab_visitors': '访客日志', 'itab_settings': '服务端设置',
+    'btn_clear_display': '清空显示', 'vis_allowed': '放行记录', 'vis_blocked': '拦截记录',
+    'vis_stats_fmt': '已拦截: {b} | 已放行: {a}', 'vis_allow_tag': '[放行]', 'vis_block_tag': '[拦截]', 'vis_empty': '当日暂无访客记录',
     'btn_start_server': '启动服务端', 'btn_stop_server': '停止服务端', 'btn_refresh': '刷新', 'btn_clear_log': '清空', 'btn_today': '今天',
     'btn_add_relay_client': '添加客户端', 'btn_save_settings': '保存设置', 'btn_save_cfg': '保存配置', 'btn_connect': '连接', 'btn_disconnect': '断开',
     'btn_copy_token': '复制 Token', 'toast_token_copied': 'Token 已复制',
@@ -962,6 +993,7 @@ function applyLang(lang) {
     const r = $('' + p + '-range'); if (r) r.textContent = dpText(p);
   });
   if (window._lastState) renderRelayViews(window._lastState, false);
+  renderRelayVisitors();
 }
 
 async function setLang(lang) {
@@ -1645,6 +1677,12 @@ let _rsInited = false;
 let _rmInited = false;
 let _rsLogDate = '';
 let _rmLogDate = '';
+let _rsVisDate = '';
+let _rsVisSub = 'allowed';
+let _rsVisAllowed = [];
+let _rsVisBlocked = [];
+let _rsVisCleared = false;
+let _rsVisLoadedOnce = false;
 let _rsLogLines = null;
 let _rmLogLines = null;
 let _relaySub = 'server';
@@ -1664,10 +1702,13 @@ function ensureLogDateInit() {
   const td = todayStr();
   if (!_rsLogDate) _rsLogDate = td;
   if (!_rmLogDate) _rmLogDate = td;
+  if (!_rsVisDate) _rsVisDate = td;
   const ri = $('rs-log-date');
   if (ri && !ri.value) ri.value = _rsLogDate;
   const mi = $('rm-log-date');
   if (mi && !mi.value) mi.value = _rmLogDate;
+  const vi = $('rs-vis-date');
+  if (vi && !vi.value) vi.value = _rsVisDate;
 }
 
 function renderLogBox(elId, lines, dateStr, fallbackLines) {
@@ -1720,11 +1761,94 @@ function showRelaySub(sub) {
 }
 
 function showRsTab(tab) {
-  _rsTab = ['online', 'clients', 'ports', 'settings'].includes(tab) ? tab : 'online';
-  ['online', 'clients', 'ports', 'settings'].forEach(k => {
+  _rsTab = ['online', 'clients', 'ports', 'visitors', 'settings'].includes(tab) ? tab : 'online';
+  ['online', 'clients', 'ports', 'visitors', 'settings'].forEach(k => {
     const pane = $('rs-pane-' + k); if (pane) pane.style.display = k === _rsTab ? '' : 'none';
     const btn = $('rs-tab-' + k); if (btn) btn.className = k === _rsTab ? 'on' : '';
   });
+  if (_rsTab === 'visitors') loadRelayVisitors();
+}
+
+function showVisSub(sub) {
+  _rsVisSub = sub === 'blocked' ? 'blocked' : 'allowed';
+  const ab = $('rs-vis-allowed-box'), bb = $('rs-vis-blocked-box');
+  if (ab) ab.style.display = _rsVisSub === 'allowed' ? '' : 'none';
+  if (bb) bb.style.display = _rsVisSub === 'blocked' ? '' : 'none';
+  const ta = $('vis-tab-allowed'), tb = $('vis-tab-blocked');
+  if (ta) ta.className = _rsVisSub === 'allowed' ? 'on' : '';
+  if (tb) tb.className = _rsVisSub === 'blocked' ? 'on' : '';
+}
+
+function renderRelayVisitors() {
+  const ac = _rsVisAllowed.length, bc = _rsVisBlocked.length;
+  const stEl = $('rs-vis-stats');
+  if (stEl) stEl.textContent = t('vis_stats_fmt', {b: bc, a: ac});
+  const ta = $('vis-tab-allowed'), tb = $('vis-tab-blocked');
+  if (ta) ta.textContent = t('vis_allowed') + ' (' + ac + ')';
+  if (tb) tb.textContent = t('vis_blocked') + ' (' + bc + ')';
+
+  const fmtAllow = (e) => {
+    const ts = e.ts || '';
+    const tgt = e.target ? (' (' + esc(e.target) + ')') : '';
+    const httpPart = e.method ? (' | ' + esc(e.method + ' ' + (e.host || '') + (e.path || ''))) : '';
+    return `<div><span class="vis-ts">[${esc(ts)}]</span> <span class="vis-line-allow">${esc(t('vis_allow_tag'))} ${esc(e.ip || '-')}:${e.port || 0} -> ${LANG === 'zh' ? '端口' : 'port'} ${e.public_port || '-'}${tgt}${httpPart}</span></div>`;
+  };
+  const fmtDeny = (e) => {
+    const ts = e.ts || '';
+    const rsn = e.reason ? (' (' + esc(e.reason) + ')') : '';
+    return `<div><span class="vis-ts">[${esc(ts)}]</span> <span class="vis-line-deny">${esc(t('vis_block_tag'))} ${esc(e.ip || '-')}:${e.port || 0} -> ${LANG === 'zh' ? '端口' : 'port'} ${e.public_port || '-'}${rsn}</span></div>`;
+  };
+
+  const ab = $('rs-vis-allowed-box'), bb = $('rs-vis-blocked-box');
+  if (ab) {
+    ab.innerHTML = _rsVisAllowed.length ? _rsVisAllowed.map(fmtAllow).join('') : `<div style="color:#64748b">${t('vis_empty')}</div>`;
+    ab.scrollTop = ab.scrollHeight;
+  }
+  if (bb) {
+    bb.innerHTML = _rsVisBlocked.length ? _rsVisBlocked.map(fmtDeny).join('') : `<div style="color:#64748b">${t('vis_empty')}</div>`;
+    bb.scrollTop = bb.scrollHeight;
+  }
+}
+
+async function loadRelayVisitors(force) {
+  ensureLogDateInit();
+  const inp = $('rs-vis-date');
+  const d = (inp && inp.value) ? inp.value : (_rsVisDate || todayStr());
+  _rsVisDate = d;
+  if (_rsVisCleared && !force) {
+    renderRelayVisitors();
+    return;
+  }
+  try {
+    const r = await api('/api/admin/relay-visitors?date=' + encodeURIComponent(d) + '&lines=500');
+    if (r && r.ok) {
+      _rsVisLoadedOnce = true;
+      _rsVisAllowed = r.allowed || [];
+      _rsVisBlocked = r.blocked || [];
+      renderRelayVisitors();
+    }
+  } catch (e) {}
+}
+
+function onRelayVisDateChange() {
+  _rsVisCleared = false;
+  loadRelayVisitors(true);
+}
+
+function setRelayVisToday() {
+  const td = todayStr();
+  const inp = $('rs-vis-date');
+  if (inp) inp.value = td;
+  _rsVisDate = td;
+  _rsVisCleared = false;
+  loadRelayVisitors(true);
+}
+
+function clearRelayVisitorDisplay() {
+  _rsVisCleared = true;
+  _rsVisAllowed = [];
+  _rsVisBlocked = [];
+  renderRelayVisitors();
 }
 
 function reachLabel(m) {
@@ -2158,7 +2282,10 @@ setInterval(loadAll, 60000);
 setInterval(() => {
   if (window._tab === 'relay') {
     loadAll();
-    if (_relaySub === 'server' && _rsLogDate === todayStr()) loadRelayLogs('server');
+    if (_relaySub === 'server') {
+      if (_rsLogDate === todayStr()) loadRelayLogs('server');
+      if (_rsTab === 'visitors' && _rsVisDate === todayStr()) loadRelayVisitors(false);
+    }
     if (_relaySub === 'client' && _rmLogDate === todayStr()) loadRelayLogs('client');
   }
 }, 8000);

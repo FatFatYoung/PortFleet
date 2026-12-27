@@ -125,6 +125,112 @@ def list_relay_log_dates(target):
     return sorted(found, reverse=True)
 
 
+def relay_visitor_log_path(date_str=''):
+    """Return full path for daily relay visitor log: logs/relay-visitors-YYYY-MM-DD.log."""
+    day = str(date_str or '').strip() or time.strftime('%Y-%m-%d')
+    return os.path.join(LOG_DIR, 'relay-visitors-%s.log' % day)
+
+
+def log_relay_visitor(record):
+    """Append one JSONL relay visitor entry to daily logs/relay-visitors-YYYY-MM-DD.log.
+
+    Completely isolated from takeover-port access-YYYY-MM-DD.log.
+    """
+    try:
+        now_str = time.strftime('%Y-%m-%d %H:%M:%S')
+        day = now_str[:10]
+        entry = dict(record or {})
+        entry.pop('ts', None)
+        ordered = {'ts': now_str}
+        ordered.update(entry)
+        os.makedirs(LOG_DIR, exist_ok=True)
+        path = relay_visitor_log_path(day)
+        with open(path, 'a', encoding='utf-8', errors='replace') as f:
+            f.write(json.dumps(ordered, ensure_ascii=False, separators=(',', ':')) + '\n')
+    except Exception:
+        pass
+
+
+def list_relay_visitor_dates():
+    """Return sorted (newest-first) list of available YYYY-MM-DD dates for relay visitor logs."""
+    import re
+    today = time.strftime('%Y-%m-%d')
+    found = set([today])
+    try:
+        if os.path.isdir(LOG_DIR):
+            pat = re.compile(r'^relay-visitors-(\d{4}-\d{2}-\d{2})\.log$')
+            for fn in os.listdir(LOG_DIR):
+                m = pat.match(fn)
+                if m:
+                    found.add(m.group(1))
+    except Exception:
+        pass
+    return sorted(found, reverse=True)
+
+
+def read_relay_visitor_logs(date_str='', max_lines=500):
+    """Read daily relay visitor logs and split into allowed / blocked lists with counts."""
+    import re
+    day = str(date_str or '').strip() or time.strftime('%Y-%m-%d')
+    if not re.match(r'^\d{4}-\d{2}-\d{2}$', day):
+        return day, [], []
+    path = relay_visitor_log_path(day)
+    if not os.path.isfile(path):
+        return day, [], []
+    allowed = []
+    blocked = []
+    try:
+        with open(path, 'r', encoding='utf-8', errors='replace') as f:
+            for raw in f:
+                line = raw.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except Exception:
+                    continue
+                if obj.get('action') == 'deny':
+                    blocked.append(obj)
+                else:
+                    allowed.append(obj)
+        if max_lines and len(allowed) > max_lines:
+            allowed = allowed[-max_lines:]
+        if max_lines and len(blocked) > max_lines:
+            blocked = blocked[-max_lines:]
+    except Exception:
+        pass
+    return day, allowed, blocked
+
+
+def parse_http_request_info(first_data):
+    """Extract (method, host, path) from the first bytes of an HTTP request (aligned with v1 server)."""
+    if not first_data:
+        return '', '', ''
+    methods = (
+        b'GET ', b'POST ', b'PUT ', b'DELETE ', b'HEAD ', b'OPTIONS ',
+        b'PATCH ', b'CONNECT ', b'TRACE ', b'PROPFIND ', b'MKCOL ',
+    )
+    if not first_data.startswith(methods):
+        return '', '', ''
+    try:
+        text = first_data.decode('utf-8', errors='ignore')
+        lines = text.split('\r\n')
+        parts = lines[0].split(' ')
+        if len(parts) < 2:
+            return '', '', ''
+        http_method, http_path = parts[0], parts[1]
+        http_host = ''
+        for line in lines[1:]:
+            if not line:
+                break
+            if line.lower().startswith('host:'):
+                http_host = line.split(':', 1)[1].strip()
+                break
+        return http_method, http_host, http_path
+    except Exception:
+        return '', '', ''
+
+
 def read_relay_log_lines(target, date_str='', max_lines=400):
     """Read up to max_lines from the tail of a daily relay log file for date_str (YYYY-MM-DD)."""
     import re

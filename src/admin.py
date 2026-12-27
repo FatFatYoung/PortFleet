@@ -2132,6 +2132,33 @@ def admin_relay_logs():
     return jsonify(ok=True, target=target, date=day, today=today, dates=dates, logs=lines)
 
 
+@app.route('/api/admin/relay-visitors', methods=['GET'])
+def admin_relay_visitors():
+    """Read isolated daily relay server visitor logs (allowed & blocked, aligned with v1 server)."""
+    if not require_admin():
+        return jsonify(ok=False, error='unauthorized'), 401
+    date_str = (request.args.get('date') or '').strip()
+    if date_str and not __import__('re').match(r'^\d{4}-\d{2}-\d{2}$', date_str):
+        return jsonify(ok=False, error=T('日期格式错误', 'Invalid date format.')), 400
+    try:
+        max_lines = min(2000, max(50, int(request.args.get('lines') or 500)))
+    except (TypeError, ValueError):
+        max_lines = 500
+    today = time.strftime('%Y-%m-%d')
+    dates = _rc.list_relay_visitor_dates()
+    day, allowed, blocked = _rc.read_relay_visitor_logs(date_str or today, max_lines=max_lines)
+    return jsonify(
+        ok=True,
+        date=day,
+        today=today,
+        dates=dates,
+        allowed=allowed,
+        blocked=blocked,
+        allowed_count=len(allowed),
+        blocked_count=len(blocked),
+    )
+
+
 def clear_all_sessions(db):
     """服务启动=全部登录作废（2026-12-11 规则：关浏览器即失效 + 服务重启即失效）。返回清除条数。"""
     n = db.execute('DELETE FROM sessions').rowcount

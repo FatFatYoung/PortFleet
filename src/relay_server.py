@@ -31,7 +31,6 @@ if _SRC_DIR not in sys.path:
 import policy
 import relay_common as rc
 import relay_i18n as i18n
-from accesslog import write_event, lan_public
 
 CLIENT_HEARTBEAT_TIMEOUT = 45.0
 DEFAULT_ALLOWED_PORTS = '1000-65535'
@@ -210,8 +209,19 @@ class RelayServerEngine:
             except Exception:
                 pass
 
-    def _ip_fields(self, ip):
-        return lan_public(ip, self.public_egress_ip)
+    def _record_visitor(self, action, ip, port=0, public_port=0, client_id='', target='', reason='', method='', host='', path=''):
+        rc.log_relay_visitor({
+            'action': action,
+            'ip': ip or 'unknown',
+            'port': int(port or 0),
+            'public_port': int(public_port or 0),
+            'client_id': client_id or '',
+            'target': target or '',
+            'reason': reason or '',
+            'method': method or '',
+            'host': host or '',
+            'path': path or '',
+        })
 
     def _reload_policy(self, cfg):
         self.cfg = cfg or {}
@@ -227,11 +237,8 @@ class RelayServerEngine:
             raw = fw.get('ips') or []
         self.fw_nets = policy.parse_nets(raw)
         self.net_classes = policy.resolve_net_classes(cfg.get('net_classes'))
-        self.public_egress_ip = str(cfg.get('public_egress_ip') or '').strip()
-        try:
-            self.admin_port = int(cfg.get('admin_port', 28765))
-        except (TypeError, ValueError):
-            self.admin_port = 28765
+        self.public_egress_ip = ''
+        self.admin_port = 28765
         self.max_packet_size = rc.get_max_packet_size(self.rs_cfg)
 
     def _fail_rate_limited(self, ip, limit=5, window=300):
@@ -522,7 +529,6 @@ class RelayServerEngine:
         local_ip = policy.normalize_ip(local[0]) if local else ''
         rs = self.rs_cfg
         cport = int(rs.get('control_port', 8024))
-        egress = self._ip_fields(peer_ip)
         self._add_log(self._t('srv_conn_accepted', ip=peer_ip, port=peer_port))
 
         def _close():
@@ -535,9 +541,6 @@ class RelayServerEngine:
         # 1. Global firewall
         fw_ok, fw_listed = policy.firewall_decision(self.fw_mode, self.fw_nets, peer_ip)
         if not fw_ok:
-            write_event('firewall', action='deny', mode=self.fw_mode, listed=bool(fw_listed),
-                        ip=peer_ip, port=cport, proto='tcp', scope='relay_control',
-                        client_ip=peer_ip, xff='', real_ip='', **egress)
             self._add_log(self._t('srv_conn_denied_fw', ip=peer_ip))
             try:
                 writer.write(b'FW_DENIED\n')
@@ -551,9 +554,6 @@ class RelayServerEngine:
         ctrl_reach = rs.get('reach_mode') or 'internet'
         reach_ok, cls_name = policy.relay_source_allowed(peer_ip, local_ip, ctrl_reach, self.net_classes)
         if not reach_ok:
-            write_event('relay', action='control_denied', reason='reach_mode:%s' % cls_name,
-                        client_id='', port=cport, client_ip=peer_ip,
-                        relay_port=peer_port, **egress)
             self._add_log(self._t('srv_conn_denied_reach', ip=peer_ip, reach=ctrl_reach))
             try:
                 writer.write(b'REACH_DENIED\n')
@@ -565,9 +565,6 @@ class RelayServerEngine:
 
         # 3. Client IP allowlist / blocklist
         if not policy.ip_list_allowed(peer_ip, rs.get('client_ip_whitelist', ''), rs.get('client_ip_blacklist', '')):
-            write_event('relay', action='control_denied', reason='client_ip_policy',
-                        client_id='', port=cport, client_ip=peer_ip,
-                        relay_port=peer_port, **egress)
             self._add_log(self._t('srv_conn_denied_ip_pre', ip=peer_ip))
             try:
                 writer.write(b'IP_DENIED\n')
@@ -579,9 +576,6 @@ class RelayServerEngine:
 
         # 4. Brute-force rate limit
         if self._fail_rate_limited(peer_ip):
-            write_event('relay', action='control_denied', reason='rate_limited',
-                        client_id='', port=cport, client_ip=peer_ip,
-                        relay_port=peer_port, **egress)
             self._add_log(self._t('srv_conn_rate_limited', ip=peer_ip))
             try:
                 writer.write(b'DENIED\n')
@@ -610,8 +604,6 @@ class RelayServerEngine:
             crow = _lookup_relay_client(client_id)
             if not crow or not crow.get('enabled'):
                 self._record_fail(peer_ip)
-                write_event('relay', action='auth_failed', client_id=client_id, reason='unknown',
-                            port=cport, client_ip=peer_ip, relay_port=peer_port, **egress)
                 self._add_log(self._t('srv_unknown_client', client_id=client_id, ip=peer_ip))
                 try:
                     writer.write(b'DENIED\n')
@@ -622,8 +614,6 @@ class RelayServerEngine:
                 return
             if not rc.verify_token(token, crow['salt'], crow['token_hash']):
                 self._record_fail(peer_ip)
-                write_event('relay', action='auth_failed', client_id=client_id, reason='bad_token',
-                            port=cport, client_ip=peer_ip, relay_port=peer_port, **egress)
                 self._add_log(self._t('srv_token_error', client_id=client_id, ip=peer_ip))
                 try:
                     writer.write(b'DENIED\n')
@@ -636,8 +626,6 @@ class RelayServerEngine:
 
             if client_id in self.clients:
                 old_s = self.clients[client_id]
-                write_event('relay', action='busy_rejected', client_id=client_id, port=cport,
-                            client_ip=peer_ip, relay_port=peer_port, **egress)
                 self._add_log(self._t(
                     'srv_client_already_online',
                     client_id=client_id,
@@ -675,12 +663,9 @@ class RelayServerEngine:
                 allowed_ports=(crow.get('allowed_ports') or '').strip(),
                 client_ip=peer_ip,
                 client_port=peer_port,
-                egress=egress,
             )
             self.clients[client_id] = sess
             self._add_log(self._t('srv_client_connected', client_id=client_id, conn_id=sess.conn_id, ip=peer_ip, port=peer_port))
-            write_event('relay', action='client_connect', client_id=client_id, port=cport,
-                        conn_id=sess.conn_id, client_ip=peer_ip, relay_port=peer_port, **egress)
 
             # Wait for initial rule sync (client sends right after OK)
             initial_buf = b''
@@ -735,8 +720,6 @@ class RelayServerEngine:
                     self.clients.pop(client_id, None)
                     await sess.stop()
                     await self._sync_gateway_ports()
-                    write_event('relay', action='client_disconnect', client_id=client_id,
-                                conn_id=sess.conn_id, client_ip=peer_ip, relay_port=peer_port, **egress)
                     self._add_log(self._t('srv_client_disconnected', client_id=client_id))
                     self._add_log(self._t('srv_client_cleanup', client_id=client_id))
                     self._write_status()
@@ -1023,15 +1006,13 @@ class RelayServerEngine:
         peer_port = int(peer[1]) if peer else 0
         local_ip = policy.normalize_ip(local[0]) if local else ''
         pport = int(rule['public_port'])
-        egress = self._ip_fields(peer_ip)
 
         # 1. Global firewall
         fw_ok, fw_listed = policy.firewall_decision(self.fw_mode, self.fw_nets, peer_ip)
         if not fw_ok:
-            write_event('firewall', action='deny', mode=self.fw_mode, listed=bool(fw_listed),
-                        ip=peer_ip, port=pport, proto='tcp', scope='relay',
-                        client_id=sess.client_id, client_ip=peer_ip, xff='', real_ip='', **egress)
             self._add_log(self._t('srv_visitor_denied_fw', ip=peer_ip, port=pport))
+            self._record_visitor('deny', ip=peer_ip, port=peer_port, public_port=pport,
+                                 client_id=sess.client_id, reason='firewall')
             try:
                 writer.close()
             except Exception:
@@ -1041,10 +1022,9 @@ class RelayServerEngine:
         # 2. Per-port reach mode (intranet / lan / internet)
         reach_ok, cls_name = policy.relay_source_allowed(peer_ip, local_ip, cur_pol['reach_mode'], self.net_classes)
         if not reach_ok:
-            write_event('relay', action='denied', reason='reach_mode:%s' % cls_name,
-                        client_id=sess.client_id, port=pport, client_ip=peer_ip,
-                        relay_port=peer_port, **egress)
             self._add_log(self._t('srv_visitor_denied_reach', ip=peer_ip, port=pport, reach=cur_pol['reach_mode']))
+            self._record_visitor('deny', ip=peer_ip, port=peer_port, public_port=pport,
+                                 client_id=sess.client_id, reason='reach_mode:%s' % cur_pol['reach_mode'])
             try:
                 writer.close()
             except Exception:
@@ -1056,10 +1036,9 @@ class RelayServerEngine:
         wl = cur_pol['visitor_whitelist'] or g_wl
         bl = cur_pol['visitor_blacklist'] or g_bl
         if not policy.ip_list_allowed(peer_ip, wl, bl):
-            write_event('relay', action='denied', reason='visitor_ip_policy',
-                        client_id=sess.client_id, port=pport, client_ip=peer_ip,
-                        relay_port=peer_port, **egress)
             self._add_log(self._t('srv_visitor_denied_ip', ip=peer_ip, port=pport))
+            self._record_visitor('deny', ip=peer_ip, port=peer_port, public_port=pport,
+                                 client_id=sess.client_id, reason='visitor_ip_policy')
             try:
                 writer.close()
             except Exception:
@@ -1083,11 +1062,9 @@ class RelayServerEngine:
         trusted_proxies = str(rs.get('trusted_proxies') or '')
 
         # Brief non-blocking peek so SSH/MySQL server-first-banner protocols never stall,
-        # while HTTP / PROXY Protocol client-first packets are captured immediately for real-IP parsing.
+        # while HTTP / PROXY Protocol client-first packets are captured immediately for real-IP & HTTP logging.
         first_data = b''
         if skip_policy:
-            # Connection came from loopback gateway.js: briefly peek initial HTTP bytes so we
-            # can propagate the real visitor IP (from X-Real-Ip / X-Forwarded-For) into the tunnel.
             try:
                 first_data = await asyncio.wait_for(reader.read(_FIRST_BYTE_MAX), timeout=_FIRST_BYTE_PROBE_TIMEOUT)
             except asyncio.TimeoutError:
@@ -1113,6 +1090,7 @@ class RelayServerEngine:
                 return
 
         visitor_ip = resolved_ip or peer_ip
+        proxy_parsed = False
         if not skip_policy:
             if first_data:
                 pstat, parsed_ip, first_data = rc.parse_proxy_protocol(
@@ -1131,6 +1109,7 @@ class RelayServerEngine:
                     )
                 if pstat == 'parsed':
                     visitor_ip = parsed_ip
+                    proxy_parsed = True
                 else:
                     visitor_ip = _resolve_http_proxy_ip(visitor_ip, first_data, trusted_proxies)
             # Re-check visitor IP policy against resolved real IP (in case peer was a trusted proxy)
@@ -1139,9 +1118,9 @@ class RelayServerEngine:
                 wl = pol['visitor_whitelist'] or g_wl
                 bl = pol['visitor_blacklist'] or g_bl
                 if not policy.ip_list_allowed(visitor_ip, wl, bl):
-                    write_event('relay', action='denied', reason='visitor_ip_policy',
-                                client_id=sess.client_id, port=pport, client_ip=visitor_ip,
-                                relay_port=peer_port, **self._ip_fields(visitor_ip))
+                    self._add_log(self._t('srv_visitor_denied_resolved_ip', ip=visitor_ip, port=pport))
+                    self._record_visitor('deny', ip=visitor_ip, port=peer_port, public_port=pport,
+                                         client_id=sess.client_id, reason='visitor_ip_policy')
                     try:
                         writer.close()
                     except Exception:
@@ -1181,11 +1160,17 @@ class RelayServerEngine:
                 pass
             return
 
-        egress = self._ip_fields(visitor_ip)
-        self._add_log(self._t('srv_visitor', ip=visitor_ip, port=peer_port, public_port=pport, target='%s:%d' % (thost, tport)))
-        write_event('relay', action='stream_open', client_id=sess.client_id, port=pport,
-                    proto=pol['proto'], client_ip=visitor_ip, relay_port=peer_port,
-                    target='%s:%d' % (thost, tport), **egress)
+        http_method, http_host, http_path = rc.parse_http_request_info(first_data)
+        target_str = '%s:%d' % (thost, tport)
+        # Log visitor & optional HTTP request (aligned with v1 server, isolated in relay-visitors-YYYY-MM-DD.log)
+        self._add_log(self._t('srv_visitor', ip=visitor_ip, port=peer_port, public_port=pport, target=target_str))
+        if http_method:
+            self._add_log(self._t('srv_http_request', ip=visitor_ip, method=http_method, host=http_host, path=http_path))
+        self._record_visitor(
+            'allow', ip=visitor_ip, port=peer_port, public_port=pport,
+            client_id=sess.client_id, target=target_str,
+            method=http_method, host=http_host, path=http_path,
+        )
 
         async def visitor_to_client():
             try:
@@ -1251,8 +1236,6 @@ class RelayServerEngine:
             pass
         await sess.stop()
         await self._sync_gateway_ports()
-        write_event('relay', action='client_kicked', client_id=client_id, reason=reason,
-                    client_ip=sess.client_ip, relay_port=sess.client_port, **sess.egress)
         self._write_status()
 
     async def _apply_cmd(self, cmd):
@@ -1385,7 +1368,7 @@ class RelayServerEngine:
 
 
 class ClientSession:
-    def __init__(self, engine, reader, writer, client_id, allowed_ports, client_ip, client_port, egress):
+    def __init__(self, engine, reader, writer, client_id, allowed_ports, client_ip, client_port):
         self.engine = engine
         self.reader = reader
         self.writer = writer
@@ -1393,7 +1376,6 @@ class ClientSession:
         self.allowed_ports = allowed_ports
         self.client_ip = client_ip
         self.client_port = client_port
-        self.egress = egress
         self.conn_id = next(_conn_id_seq)
         self.connected = True
         self.next_stream_id = 1
