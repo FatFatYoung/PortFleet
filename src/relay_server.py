@@ -30,6 +30,7 @@ if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 import policy
 import relay_common as rc
+import relay_i18n as i18n
 from accesslog import write_event, lan_public
 
 CLIENT_HEARTBEAT_TIMEOUT = 45.0
@@ -196,10 +197,18 @@ class RelayServerEngine:
         self._syncing_gateway_ports = False
         self.ring_logs = collections.deque(maxlen=60)
 
-    def _add_log(self, msg):
+    def _t(self, key, **kwargs):
+        return i18n.tr(key, self.cfg, **kwargs)
+
+    def _add_log(self, msg, flush_status=True):
         ts = time.strftime('%H:%M:%S')
         self.ring_logs.append('[%s] %s' % (ts, msg))
         rc.log_line('relay_server', msg)
+        if flush_status:
+            try:
+                self._write_status(force=True)
+            except Exception:
+                pass
 
     def _ip_fields(self, ip):
         return lan_public(ip, self.public_egress_ip)
@@ -418,7 +427,7 @@ class RelayServerEngine:
         enabled = bool(self.rs_cfg.get('enabled'))
         if not enabled:
             if self.control_server or self.clients:
-                self._add_log('relay server stopped')
+                self._add_log(self._t('srv_stopped'))
                 await self._stop_all()
             self.control_error = ''
             return
@@ -479,8 +488,9 @@ class RelayServerEngine:
         self.control_server = srv
         self.control_sig = tls_sig
         self.control_error = ''
-        self._add_log('control server listening on 0.0.0.0:%d (tls=%s, reach_mode=%s)' % (
-            port, bool(ssl_ctx), (self.rs_cfg.get('reach_mode') or 'internet')))
+        ctrl_reach_now = (self.rs_cfg.get('reach_mode') or 'internet')
+        self._add_log(self._t('srv_started', port=port))
+        self._add_log(self._t('srv_control_open', port=port, reach=ctrl_reach_now))
 
     async def _close_control_server(self):
         if self.control_server:
@@ -513,13 +523,14 @@ class RelayServerEngine:
         rs = self.rs_cfg
         cport = int(rs.get('control_port', 8024))
         egress = self._ip_fields(peer_ip)
-        self._add_log('control connection accepted from %s:%d -> local %s:%d' % (peer_ip, peer_port, local_ip, cport))
+        self._add_log(self._t('srv_conn_accepted', ip=peer_ip, port=peer_port))
 
         def _close():
             try:
                 writer.close()
             except Exception:
                 pass
+            self._write_status(force=True)
 
         # 1. Global firewall
         fw_ok, fw_listed = policy.firewall_decision(self.fw_mode, self.fw_nets, peer_ip)
@@ -527,7 +538,7 @@ class RelayServerEngine:
             write_event('firewall', action='deny', mode=self.fw_mode, listed=bool(fw_listed),
                         ip=peer_ip, port=cport, proto='tcp', scope='relay_control',
                         client_ip=peer_ip, xff='', real_ip='', **egress)
-            self._add_log('control connection denied by firewall from %s' % peer_ip)
+            self._add_log(self._t('srv_conn_denied_fw', ip=peer_ip))
             try:
                 writer.write(b'FW_DENIED\n')
                 await writer.drain()
@@ -543,7 +554,7 @@ class RelayServerEngine:
             write_event('relay', action='control_denied', reason='reach_mode:%s' % cls_name,
                         client_id='', port=cport, client_ip=peer_ip,
                         relay_port=peer_port, **egress)
-            self._add_log('control connection denied by reach_mode=%s from %s' % (ctrl_reach, peer_ip))
+            self._add_log(self._t('srv_conn_denied_reach', ip=peer_ip, reach=ctrl_reach))
             try:
                 writer.write(b'REACH_DENIED\n')
                 await writer.drain()
@@ -557,7 +568,7 @@ class RelayServerEngine:
             write_event('relay', action='control_denied', reason='client_ip_policy',
                         client_id='', port=cport, client_ip=peer_ip,
                         relay_port=peer_port, **egress)
-            self._add_log('control connection denied by client IP policy from %s' % peer_ip)
+            self._add_log(self._t('srv_conn_denied_ip_pre', ip=peer_ip))
             try:
                 writer.write(b'IP_DENIED\n')
                 await writer.drain()
@@ -571,6 +582,7 @@ class RelayServerEngine:
             write_event('relay', action='control_denied', reason='rate_limited',
                         client_id='', port=cport, client_ip=peer_ip,
                         relay_port=peer_port, **egress)
+            self._add_log(self._t('srv_conn_rate_limited', ip=peer_ip))
             try:
                 writer.write(b'DENIED\n')
                 await writer.drain()
@@ -596,11 +608,23 @@ class RelayServerEngine:
             token = raw_tok.decode('utf-8', errors='replace').strip() if raw_tok else ''
 
             crow = _lookup_relay_client(client_id)
-            if not crow or not crow.get('enabled') or not rc.verify_token(token, crow['salt'], crow['token_hash']):
+            if not crow or not crow.get('enabled'):
                 self._record_fail(peer_ip)
-                write_event('relay', action='auth_failed', client_id=client_id, port=cport,
-                            client_ip=peer_ip, relay_port=peer_port, **egress)
-                self._add_log('auth failed for client_id=%s from %s' % (client_id, peer_ip))
+                write_event('relay', action='auth_failed', client_id=client_id, reason='unknown',
+                            port=cport, client_ip=peer_ip, relay_port=peer_port, **egress)
+                self._add_log(self._t('srv_unknown_client', client_id=client_id, ip=peer_ip))
+                try:
+                    writer.write(b'DENIED\n')
+                    await writer.drain()
+                except Exception:
+                    pass
+                _close()
+                return
+            if not rc.verify_token(token, crow['salt'], crow['token_hash']):
+                self._record_fail(peer_ip)
+                write_event('relay', action='auth_failed', client_id=client_id, reason='bad_token',
+                            port=cport, client_ip=peer_ip, relay_port=peer_port, **egress)
+                self._add_log(self._t('srv_token_error', client_id=client_id, ip=peer_ip))
                 try:
                     writer.write(b'DENIED\n')
                     await writer.drain()
@@ -611,9 +635,16 @@ class RelayServerEngine:
             self._clear_fail(peer_ip)
 
             if client_id in self.clients:
+                old_s = self.clients[client_id]
                 write_event('relay', action='busy_rejected', client_id=client_id, port=cport,
                             client_ip=peer_ip, relay_port=peer_port, **egress)
-                self._add_log('duplicate client_id=%s from %s rejected with BUSY' % (client_id, peer_ip))
+                self._add_log(self._t(
+                    'srv_client_already_online',
+                    client_id=client_id,
+                    old_conn_id=old_s.conn_id,
+                    old_last_seen=old_s.last_seen_str,
+                    old_peer='%s:%d' % (old_s.client_ip, old_s.client_port),
+                ))
                 try:
                     writer.write(b'BUSY\n')
                     await writer.drain()
@@ -647,8 +678,7 @@ class RelayServerEngine:
                 egress=egress,
             )
             self.clients[client_id] = sess
-            self._add_log('client connected: %s (conn_id=%d, peer=%s:%d)' % (
-                client_id, sess.conn_id, peer_ip, peer_port))
+            self._add_log(self._t('srv_client_connected', client_id=client_id, conn_id=sess.conn_id, ip=peer_ip, port=peer_port))
             write_event('relay', action='client_connect', client_id=client_id, port=cport,
                         conn_id=sess.conn_id, client_ip=peer_ip, relay_port=peer_port, **egress)
 
@@ -657,7 +687,14 @@ class RelayServerEngine:
             try:
                 chunk = await asyncio.wait_for(reader.read(65536), timeout=CLIENT_HEARTBEAT_TIMEOUT)
             except asyncio.TimeoutError:
-                self._add_log('initial sync timeout for client_id=%s' % client_id)
+                self._add_log(self._t(
+                    'srv_client_timeout',
+                    client_id=client_id, timeout=int(CLIENT_HEARTBEAT_TIMEOUT),
+                    conn_id=sess.conn_id, connected_at=sess.connected_at_str,
+                    last_seen=sess.last_seen_str, last_rx_type=sess.last_rx_type,
+                    pkt_count=sess.pkt_count, hb_count=sess.hb_count,
+                    peer='%s:%d' % (sess.client_ip, sess.client_port),
+                ))
                 return
             if not chunk:
                 return
@@ -690,7 +727,7 @@ class RelayServerEngine:
         except asyncio.CancelledError:
             pass
         except Exception as e:
-            self._add_log('client handler error (%s): %s' % (client_id or peer_ip, e))
+            self._add_log(self._t('srv_client_error', client_id=client_id or peer_ip, error=str(e)))
         finally:
             if sess is not None:
                 cur = self.clients.get(client_id)
@@ -700,7 +737,8 @@ class RelayServerEngine:
                     await self._sync_gateway_ports()
                     write_event('relay', action='client_disconnect', client_id=client_id,
                                 conn_id=sess.conn_id, client_ip=peer_ip, relay_port=peer_port, **egress)
-                    self._add_log('client disconnected: %s (conn_id=%d)' % (client_id, sess.conn_id))
+                    self._add_log(self._t('srv_client_disconnected', client_id=client_id))
+                    self._add_log(self._t('srv_client_cleanup', client_id=client_id))
                     self._write_status()
             else:
                 _close()
@@ -709,6 +747,11 @@ class RelayServerEngine:
         if not pdata:
             sess.hb_count += 1
             sess.last_rx_type = 'HEARTBEAT'
+            # Reply pong so client heartbeat ring records rx:PONG (aligned with v1 server)
+            try:
+                await sess.send_control(json.dumps({'action': 'pong'}).encode('utf-8'))
+            except Exception:
+                pass
             return
         sess.last_rx_type = 'CONTROL'
         try:
@@ -737,11 +780,11 @@ class RelayServerEngine:
                 if not (1 <= pport <= 65535) or not (1 <= tport <= 65535) or not thost:
                     continue
                 if not _port_allowed(pport, sess.allowed_ports):
-                    self._add_log('sync rule denied by allowed_ports: %s port %d' % (sess.client_id, pport))
+                    self._add_log(self._t('srv_rule_port_denied', port=pport))
                     continue
                 ok, reason = self._port_available_for_client(sess.client_id, pport)
                 if not ok:
-                    self._add_log('sync rule denied for %s:%d (%s)' % (sess.client_id, pport, reason))
+                    self._add_log(self._t('srv_listener_error', port=pport, error=reason))
                     continue
                 clean.append({'public_port': pport, 'target_host': thost, 'target_port': tport})
             # Deduplicate by public_port
@@ -764,16 +807,17 @@ class RelayServerEngine:
             if not (1 <= pport <= 65535) or not (1 <= tport <= 65535) or not thost:
                 return
             if not _port_allowed(pport, sess.allowed_ports):
-                self._add_log('add rule denied by allowed_ports: %s port %d' % (sess.client_id, pport))
+                self._add_log(self._t('srv_rule_port_denied', port=pport))
                 return
             ok, reason = self._port_available_for_client(sess.client_id, pport)
             if not ok:
-                self._add_log('add rule denied for %s:%d (%s)' % (sess.client_id, pport, reason))
+                self._add_log(self._t('srv_listener_error', port=pport, error=reason))
                 return
             sess.rules = [x for x in sess.rules if x['public_port'] != pport]
             new_rule = {'public_port': pport, 'target_host': thost, 'target_port': tport}
             sess.rules.append(new_rule)
             await self._start_rule_listener(sess, new_rule)
+            self._add_log(self._t('srv_client_add_rule', client_id=sess.client_id, port=pport))
             await self._sync_gateway_ports()
             await sess.send_control(json.dumps({'action': 'rule_added', 'public_port': pport}).encode('utf-8'))
             self._write_status()
@@ -784,6 +828,7 @@ class RelayServerEngine:
                 return
             sess.rules = [x for x in sess.rules if x['public_port'] != pport]
             await self._stop_rule_listener(sess, pport)
+            self._add_log(self._t('srv_client_delete_rule', client_id=sess.client_id, port=pport))
             await self._sync_gateway_ports()
             await sess.send_control(json.dumps({'action': 'rule_removed', 'public_port': pport}).encode('utf-8'))
             self._write_status()
@@ -795,8 +840,14 @@ class RelayServerEngine:
                 try:
                     data = await asyncio.wait_for(sess.reader.read(65536), timeout=CLIENT_HEARTBEAT_TIMEOUT)
                 except asyncio.TimeoutError:
-                    self._add_log('client heartbeat timeout: %s (conn_id=%d, pkts=%d, hb=%d)' % (
-                        sess.client_id, sess.conn_id, sess.pkt_count, sess.hb_count))
+                    self._add_log(self._t(
+                        'srv_client_timeout',
+                        client_id=sess.client_id, timeout=int(CLIENT_HEARTBEAT_TIMEOUT),
+                        conn_id=sess.conn_id, connected_at=sess.connected_at_str,
+                        last_seen=sess.last_seen_str, last_rx_type=sess.last_rx_type,
+                        pkt_count=sess.pkt_count, hb_count=sess.hb_count,
+                        peer='%s:%d' % (sess.client_ip, sess.client_port),
+                    ))
                     break
                 if not data:
                     break
@@ -823,7 +874,7 @@ class RelayServerEngine:
         except asyncio.CancelledError:
             pass
         except Exception as e:
-            self._add_log('client read error (%s): %s' % (sess.client_id, e))
+            self._add_log(self._t('srv_client_error', client_id=sess.client_id, error=str(e)))
         finally:
             sess.connected = False
 
@@ -854,7 +905,7 @@ class RelayServerEngine:
         ok, reason = self._port_available_for_client(sess.client_id, pport)
         if not ok:
             sess.listener_errors[pport] = reason
-            self._add_log('cannot listen %s:%d: %s' % (sess.client_id, pport, reason))
+            self._add_log(self._t('srv_listener_error', port=pport, error=reason))
             return
 
         if pol['proto'] == 'web_auth':
@@ -878,7 +929,7 @@ class RelayServerEngine:
                     pass
                 self.used_bridge_ports.pop(bport, None)
                 sess.listener_errors[pport] = 'bridge bind failed: %s' % e
-                self._add_log('bridge bind failed for %s:%d (127.0.0.1:%d): %s' % (sess.client_id, pport, bport, e))
+                self._add_log(self._t('srv_listener_error', port=pport, error=str(e)))
                 return
             self.used_public_ports[pport] = sess.client_id
             self.used_bridge_ports[bport] = (sess.client_id, pport)
@@ -888,7 +939,7 @@ class RelayServerEngine:
                 'sig': sig, 'policy': pol, 'rule': rule,
             }
             sess.listener_errors.pop(pport, None)
-            self._add_log('web_auth bridge ready: %s:%d -> 127.0.0.1:%d' % (sess.client_id, pport, bport))
+            self._add_log(self._t('srv_listener_started', port=pport, proto='web_auth', reach=pol['reach_mode']))
             return
 
         # Pure TCP relay mode
@@ -907,7 +958,7 @@ class RelayServerEngine:
             except Exception:
                 pass
             sess.listener_errors[pport] = 'bind failed: %s' % e
-            self._add_log('listen failed for %s:%d: %s' % (sess.client_id, pport, e))
+            self._add_log(self._t('srv_listener_error', port=pport, error=str(e)))
             return
         self.used_public_ports[pport] = sess.client_id
         sess.rule_listeners[pport] = {
@@ -915,8 +966,7 @@ class RelayServerEngine:
             'sig': sig, 'policy': pol, 'rule': rule,
         }
         sess.listener_errors.pop(pport, None)
-        self._add_log('TCP relay listening on 0.0.0.0:%d (%s -> %s:%d)' % (
-            pport, sess.client_id, rule['target_host'], rule['target_port']))
+        self._add_log(self._t('srv_rule_added', port=pport, host=rule['target_host'], target_port=rule['target_port']))
 
     async def _stop_rule_listener(self, sess, pport):
         pport = int(pport)
@@ -981,6 +1031,7 @@ class RelayServerEngine:
             write_event('firewall', action='deny', mode=self.fw_mode, listed=bool(fw_listed),
                         ip=peer_ip, port=pport, proto='tcp', scope='relay',
                         client_id=sess.client_id, client_ip=peer_ip, xff='', real_ip='', **egress)
+            self._add_log(self._t('srv_visitor_denied_fw', ip=peer_ip, port=pport))
             try:
                 writer.close()
             except Exception:
@@ -993,6 +1044,7 @@ class RelayServerEngine:
             write_event('relay', action='denied', reason='reach_mode:%s' % cls_name,
                         client_id=sess.client_id, port=pport, client_ip=peer_ip,
                         relay_port=peer_port, **egress)
+            self._add_log(self._t('srv_visitor_denied_reach', ip=peer_ip, port=pport, reach=cur_pol['reach_mode']))
             try:
                 writer.close()
             except Exception:
@@ -1007,6 +1059,7 @@ class RelayServerEngine:
             write_event('relay', action='denied', reason='visitor_ip_policy',
                         client_id=sess.client_id, port=pport, client_ip=peer_ip,
                         relay_port=peer_port, **egress)
+            self._add_log(self._t('srv_visitor_denied_ip', ip=peer_ip, port=pport))
             try:
                 writer.close()
             except Exception:
@@ -1129,8 +1182,7 @@ class RelayServerEngine:
             return
 
         egress = self._ip_fields(visitor_ip)
-        self._add_log('stream #%d %s:%d -> %s (%s, visitor=%s)' % (
-            sid, sess.client_id, pport, '%s:%d' % (thost, tport), pol['proto'], visitor_ip))
+        self._add_log(self._t('srv_visitor', ip=visitor_ip, port=peer_port, public_port=pport, target='%s:%d' % (thost, tport)))
         write_event('relay', action='stream_open', client_id=sess.client_id, port=pport,
                     proto=pol['proto'], client_ip=visitor_ip, relay_port=peer_port,
                     target='%s:%d' % (thost, tport), **egress)
@@ -1191,7 +1243,7 @@ class RelayServerEngine:
         sess = self.clients.pop(client_id, None)
         if not sess:
             return
-        self._add_log('dropping client %s (%s)' % (client_id, reason))
+        self._add_log(self._t('srv_client_kicked', client_id=client_id, reason=reason))
         try:
             if sess.writer and not sess.writer.is_closing():
                 sess.writer.close()
@@ -1297,7 +1349,7 @@ class RelayServerEngine:
         self._reload_policy(cfg)
         self.last_cfg_mtime = rc.config_mtime()
         self._write_status(force=True)
-        self._add_log('PortFleet relay_server started v2.0.0.0')
+        self._add_log(self._t('log_program_start'), flush_status=True)
 
         while True:
             try:

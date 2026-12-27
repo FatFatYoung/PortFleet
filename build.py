@@ -118,7 +118,7 @@ def main():
          '--paths', SRC,
          '--hidden-import', 'admin', '--hidden-import', 'authsvc', '--hidden-import', 'redirector',
          '--hidden-import', 'certgen', '--hidden-import', 'updater',
-         '--hidden-import', 'policy', '--hidden-import', 'relay_common',
+         '--hidden-import', 'policy', '--hidden-import', 'relay_common', '--hidden-import', 'relay_i18n',
          '--hidden-import', 'relay_server', '--hidden-import', 'relay_client',
          '--hidden-import', 'cryptography', '--hidden-import', 'waitress', '--hidden-import', 'flask',
          '--add-data', windivert_dll + ';pydivert/windivert_dll',
