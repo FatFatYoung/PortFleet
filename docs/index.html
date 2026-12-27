@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PortFleet — Universal Gateway Authentication for Windows</title>
-<meta name="description" content="PortFleet: take over any set of local ports at the network layer and put one unified login gate in front of them. Zero changes to the original services.">
+<title>PortFleet — Universal Gateway Authentication &amp; TCP Relay for Windows</title>
+<meta name="description" content="PortFleet: take over any set of local ports at the network layer, put one unified login gate in front of them, and bridge TCP ports with a built-in relay server and mapping client. Zero changes to the original services.">
 <link rel="icon" type="image/x-icon" href="favicon.ico">
 <style>
   :root {
@@ -159,8 +159,8 @@
 <div class="hero">
   <div class="wrap">
     <h1>PortFleet</h1>
-    <p class="sub">Universal gateway authentication for Windows — take over any set of local ports and put one unified login gate in front of them.</p>
-    <p class="sub" style="font-size:15px">Network-layer capture · Zero changes to original sites · No bypass path · Single EXE</p>
+    <p class="sub">Universal gateway authentication and TCP relay for Windows — take over any set of local ports, put one unified login gate in front of them, and bridge TCP ports with a built-in relay server and mapping client.</p>
+    <p class="sub" style="font-size:15px">Network-layer capture · Inline rotating auth · TCP port mapping (server &amp; client) · Single EXE</p>
     <div class="badges">
       <span class="badge">🪟 Windows x64</span>
       <span class="badge">📦 Single EXE</span>
@@ -185,7 +185,8 @@
       <div class="card"><div class="ic">🌐</div><h3>Network-Layer Takeover</h3><p>A Windows-native kernel driver meets every visitor before your services do. Users keep browsing the same address as always. Zero code changes, no "connect direct" bypass left open.</p></div>
       <div class="card"><div class="ic">🔐</div><h3>Unified Authentication</h3><p>One login gates every port you manage &mdash; per-user access control, brute-force throttling, enterprise-grade credentials without the hassle.</p></div>
       <div class="card"><div class="ic">🖥️</div><h3>Web Admin Console</h3><p>Ports, users and permissions in one console. Settings hot-reload instantly &mdash; no config files, no restarts, no downtime.</p></div>
-      <div class="card"><div class="ic">🔁</div><h3>Rotating Auth Page</h3><p>The front door that never stays still: your login page rotates ports every 30 minutes &mdash; scanners cannot even locate the gate.</p></div>
+      <div class="card"><div class="ic">🔁</div><h3>Rotating Inline Auth Page</h3><p>The internal login service binds only to <code>127.0.0.1</code> and rotates both random port and random token every 30 minutes. Sign-in works inline on your managed port (e.g. port 80) even when no extra firewall ports are open; direct or invalid URLs return a clean 404.</p></div>
+      <div class="card"><div class="ic">🔌</div><h3>TCP Port Mapping (Server &amp; Client)</h3><p>Built-in relay server and mapping client over TCP/TLS with per-port Local/LAN/Internet reach control, optional Web sign-in gate bridging, Keep-Alive HTTP visitor logging, and real visitor IP injection.</p></div>
       <div class="card"><div class="ic">🔒</div><h3>HTTPS — Three Certificate Modes</h3><p>Per-port HTTPS out of the box: self-signed, bring-your-own, or a local CA that signs automatically &mdash; browsers accept it from minute one.</p></div>
       <div class="card"><div class="ic">📦</div><h3>Silent Installer</h3><p>One double-click and it is live: single <code>PortFleet.exe</code>, zero dependencies, auto-start on boot &mdash; ready in under a minute.</p></div>
       <div class="card"><div class="ic">🛡️</div><h3>Firewall</h3><p>Blacklist the noisy ones or whitelist the trusted few &mdash; IP and network rules apply instantly, no restarts.</p></div>
@@ -226,7 +227,7 @@
       <tr><td>Operating system</td><td>Windows 10 / 11 / Server (x64)</td></tr>
       <tr><td>Dependencies</td><td>None — Python runtime, Node gateway, driver and pages are bundled inside the EXE</td></tr>
       <tr><td>Rights</td><td>Administrator (driver install + traffic capture) — the installer requests elevation automatically</td></tr>
-      <tr><td>Ports</td><td>Your managed ports + admin console 28765 (configurable); the auth page rotates on random ports</td></tr>
+      <tr><td>Ports</td><td>Managed ports + admin console 28765 (configurable); auth login is inline-proxied on the managed port; optional relay control port 8024 (relay bridge ports 48000–49151 are reserved)</td></tr>
     </table>
   </div>
 </section>

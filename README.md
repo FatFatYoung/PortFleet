@@ -24,11 +24,15 @@ One account database, one admin console, one login gate for everything you manag
 
 ### TCP port mapping — relay server & mapping client
 
-- **Built-in relay server** (disabled by default): accepts remote mapping clients over plain TCP or TLS (control port default `8024`), manages client credentials (PBKDF2-SHA256 hashed in SQLite), enforces client/visitor IP allowlists and blocklists, and supports per-endpoint **`intranet` / `lan` / `internet`** reach modes alongside the global firewall
+- **Built-in relay server** (disabled by default): accepts remote mapping clients over plain TCP or TLS (control port default `8024`), manages client credentials (PBKDF2-SHA256 hashed in SQLite), enforces client/visitor IP allowlists and blocklists, and supports per-control-port and per-mapped-port **`intranet` / `lan` / `internet`** reach modes alongside the global firewall
 - **Dual forwarding modes per relayed port**:
-  - **Raw TCP relay**: transparent user-space TCP forwarding for SSH, RDP, databases, HTTP, and arbitrary TCP services without driver intervention
-  - **Web sign-in gate**: bridges an HTTP/HTTPS relayed port directly through PortFleet's unified login gate, per-user port ACL, TLS certificates, and access log
-- **Built-in mapping client** (disabled by default): connects out to a remote relay server over TCP/TLS with automatic reconnect, `BUSY` backoff, session generation isolation, live rule updates, and optional real visitor IP injection (`X-Real-Ip` / `X-Forwarded-For` for HTTP, or HAProxy PROXY Protocol v2) when negotiated with a v2 relay server
+  - **Raw TCP relay**: transparent user-space TCP forwarding for SSH, RDP, databases, HTTP, and arbitrary TCP services without driver intervention (with per-port reach policy, global firewall, and visitor IP lists enforced before forwarding)
+  - **Web sign-in gate**: bridges an HTTP/HTTPS relayed port directly through PortFleet's unified login gate, inline auth takeover, per-user port ACL, TLS certificates, and access log
+- **Built-in mapping client** (disabled by default): connects out to a remote relay server over TCP/TLS with a single-flight reconnect state machine (30 s initial connect timeout, 10 s reconnect timeout, 15 s retry interval, 35 s `BUSY` backoff, stop on `DENIED`), bidirectional heartbeat (`PING`/`PONG`) diagnostic ring, live rule updates, and optional real visitor IP injection (`X-Real-Ip` / `X-Forwarded-For` for HTTP, or HAProxy PROXY Protocol v2) when negotiated with a v2 relay server
+- **Isolated daily relay logs with history-safe UI clear**:
+  - Server runtime logs (`logs\relay-server-YYYY-MM-DD.log`) and client connection logs (`logs\relay-client-YYYY-MM-DD.log`) rotate by day with bilingual Chinese/English messages aligned with the v1 protocol
+  - Relay server visitor logs are stored separately in `logs\relay-visitors-YYYY-MM-DD.log` (completely isolated from takeover-port `access-YYYY-MM-DD.log`), split into Allowed and Blocked records, and include a zero-intrusion incremental HTTP/1.x request parser (`HttpRequestStreamParser`) that captures every page view and API operation across persistent Keep-Alive connections (including `Content-Length` and chunked bodies)
+  - Clicking **Clear** in the admin console clears only the current UI display view using a view cursor — local archived daily log files on disk are never deleted or truncated
 
 ### Firewall — blacklist / whitelist
 
@@ -53,9 +57,13 @@ One account database, one admin console, one login gate for everything you manag
 - Fixed configurable port, default **`28765`** — `admin_port` changes take effect immediately (hot reload) and roll back automatically if the new port is busy
 - Manage takeover ports (`{name, listen, target, scheme, cert_mode, cert, key}`), users and per-user port ACLs — `target` is optional: leave it empty and the gateway auto-targets `http://<the IP the client used>:<listen>` (it connects back through the same address the client reached, which is what IP-bound sites such as IIS bindings require; if the site only listens on `127.0.0.1`, the gateway detects that and connects there instead; fill it only for advanced setups, e.g. a backend on another host or port). With an explicit `target`, the request's Host header is rewritten to the target's own host name (standard reverse-proxy behavior); with an empty `target`, the Host the client used passes through unchanged
 - **Five tabs** (Status / Ports / Port Mapping / Users / Firewall) — visitor & page-view traffic curves with a date-range picker (single-day queries drill down to hourly buckets) and a monthly calendar; the console speaks **English and Simplified Chinese**
-- Change the admin password; monitor gateway / redirector / auth-page status
+- **Status tab** displays three aligned five-card rows covering admin/auth/rotation/session settings, managed ports/users/online counts/components, and relay server / online relay clients / active relay streams / mapping client / active mapped streams
+- **Port Mapping tab** uses a two-level sub-navigation (**Relay Server** and **Mapping Client**):
+  - **Relay Server**: top control bar (Start/Stop server), four management subtabs (Online Clients / Client Management / Mapped Ports / Server Settings), and a full-width bottom log panel switching between **Runtime Log** and **Visitor Log** (Allowed / Blocked subtabs + date picker)
+  - **Mapping Client**: top control bar (Connect/Disconnect, Reconnect, Clear log), upper split layout (Connection Settings on the left, Mapping Rules on the right), and a full-width bottom **Connection Log** panel with date picker
+- Change the admin password; monitor gateway / redirector / auth-page / relay status
 - **Per-user online status** (green/red dot) and a "Users online" stat; closing all of a user's tabs disconnects that session immediately (re-verification required)
-- One-click updates with a confirm banner (see **Auto update**)
+- One-click updates with a confirm banner (see **Auto update**); dismissing a failure banner clears the persisted error state so it never reappears on subsequent polls
 - Every page is an **independent `.html` file** — no HTML embedded in code
 
 ### Access & audit log
@@ -68,13 +76,15 @@ Everything a user or an admin does lands in one JSONL trail at `logs\access-YYYY
 - **`admin`** rows — who did what in the admin console: port add/del (incl. ACL revocation), user add/del, password resets and changes, ACL changes, forced sign-outs, config changes, auth-page rotations, update installs and console logins (`action`, `target`, `ok`, `reason`)
 - **`firewall`** rows — visitors dropped by the global firewall: `mode`, `listed` (matched the list or not), `ip`, `port`, with the same `client_ip` / `lan_ip` / `public_ip` fields (`xff` / `real_ip` stay empty — the network layer sees no proxy headers); one row per source+port per minute, retransmits don't spam the log
 
-Heartbeat polling is not logged. Files rotate by day; nothing leaves the machine.
+Heartbeat polling is not logged. Takeover-port files rotate by day (`logs\access-YYYY-MM-DD.log`) and never mix in relay server records. Relay server runtime logs (`logs\relay-server-YYYY-MM-DD.log`), relay visitor logs (`logs\relay-visitors-YYYY-MM-DD.log`), and relay client connection logs (`logs\relay-client-YYYY-MM-DD.log`) each rotate by day in their own isolated files; nothing leaves the machine.
 
-### Rotating auth page
+### Rotating inline-proxied auth page
 
-- The login page listens on a **random port** that rotates at startup and every **30 minutes** (`auth_rotate_minutes`)
-- The old port stays alive **60 seconds** after rotation so in-flight logins are never dropped
-- Rotation keeps the gate from being trivially fingerprinted by port scanning
+- The internal login service runs on a **random port bound exclusively to `127.0.0.1`** and rotates at startup and every **30 minutes** (`auth_rotate_minutes`), simultaneously generating a high-entropy random `token` (`secrets.token_urlsafe(24)`) stored in `auth_state.json`
+- Because the internal auth service listens only on `127.0.0.1` and external browsers never connect to the random port directly, **an internet-exposed managed port (such as port `80`) works seamlessly even when the external firewall or cloud security group only opens port `80`**
+- **Inline proxy takeover + short-lived jump gate**: when an unauthenticated visitor hits a managed port, the gateway signs a 5-minute `HttpOnly; SameSite=Lax` jump cookie (`pf_jump`, HMAC-SHA256 signed with `pf_gate.key` and bound to the client IP + current `(token, port)`) and redirects to `<scheme>://<host>/<token>/<port>/?next=...` on the **same managed port**. The gateway validates `(token, port)`, enforces a strict route whitelist (`/` / `/login` / `/change` / `/denied` / `/api/lang` — blocking internal control APIs such as `/api/rotate`), re-checks the global firewall and per-port reach policy (`/api/gw-port-gate`), verifies `pf_jump`, and reverse-proxies inline to `127.0.0.1:<port>`
+- **Direct access & invalid links return clean `404 Not Found`**: external visitors directly pasting a valid auth URL without arriving via a managed-port redirect (no valid `pf_jump`), or requesting an invalid/expired token or port, receive a plain `404 Not Found` with zero PortFleet fingerprint (already signed-in users visiting normal two-segment upstream paths still pass through untouched)
+- The previous `(prev_port, prev_token)` pair stays valid for **60 seconds** after rotation so in-flight form submissions are never dropped
 - Rotation period and session lifetime (minutes) are configurable in the admin console, with a **"Rotate now"** button for immediate rotation
 - The denial page is a plain "Access not authorized"; the language switcher shows only the target language
 
@@ -109,16 +119,19 @@ Heartbeat polling is not logged. Files rotate by day; nothing leaves the machine
 
 ```
 external client
-      │  TCP to managed port (e.g. 8080)
+      │  TCP to managed port (e.g. 80 / 443 / 8080)
       ▼
 WinDivert driver ──► redirector rewrites dst port to shadow port
       │                 (IP untouched; loopback delivery)
       ▼
 auth gateway (Node.js, shadow port)
       │
-      ├─ cookie valid? ──no──► auth page (rotating random port)
-      │                           │  POST /api/gw-login
-      │                           └─► session cookie issued (host-scoped)
+      ├─ /<token>/<port>/... ─► validates (token, port) + pf_jump cookie
+      │                              ├─ pass ─► inline proxy to 127.0.0.1:<auth_port>
+      │                              └─ fail ─► plain 404 Not Found (no fingerprint)
+      │
+      ├─ cookie valid? ──no──► sets short-lived pf_jump cookie & 302 redirects
+      │                           to <scheme>://<host>/<token>/<port>/?next=...
       │
       │ yes
       ▼
@@ -131,8 +144,8 @@ response relayed back to the client (headers, body, upgrade — all intact)
 Walkthrough:
 
 1. An external client connects to a managed port. The WinDivert driver matches the inbound flow and the redirector rewrites **only the destination port** to the gateway's shadow port. Rewriting the IP would get the packet dropped by the stack, so the IP is never touched.
-2. The auth gateway answers on the shadow port and checks the session cookie for that host.
-3. No cookie or an expired one: the client is redirected to the **auth page** (a random port that rotates), logs in, and receives a host-scoped session cookie.
+2. The auth gateway answers on the shadow port (stripping any client-forged internal headers) and checks the session cookie for that host.
+3. No cookie or an expired one: the gateway sets a 5-minute `HttpOnly` `pf_jump` cookie bound to the client IP and current rotating `(token, port)`, and redirects the client on the **same managed port** to `<scheme>://<host>/<token>/<port>/?next=...`. The gateway verifies `(token, port)`, the route whitelist, global firewall / port reach policy, and `pf_jump`, then reverse-proxies inline to `127.0.0.1:<auth_port>` where `authsvc` validates credentials and issues a host-scoped session cookie.
 4. A valid cookie: the gateway proxies the request upstream — `127.0.0.1:<managed port>` by default (or the configured `target`), over plain HTTP or a real TLS handshake for `https` targets — the original site answers exactly as it always does.
 5. The response (body, headers, redirects, WebSocket upgrade) is relayed back unchanged. To the client, the original site looks like it always did, only behind a login.
 
@@ -211,8 +224,16 @@ Reach mode (default `local`, set at install): who can open the console at all �
 | POST | `/api/admin/config` | `{"admin_port", …}` | Edit settings; `admin_port` changes are hot-applied with conflict rollback |
 | POST | `/api/admin/admin-mode` | `{"mode": "local"\|"lan"\|"internet"}` | Set who can reach the admin console; saved changes hot-apply (listener rebinds) |
 | POST | `/api/admin/firewall` | `{"mode", "ips"}` | Global visitor firewall: `off` / `blacklist` / `whitelist` + IP/CIDR list (audited as `firewall_set`) |
+| POST | `/api/admin/relay-server` | `{"action": "save"\|"toggle"\|"kick"\|"clear_logs", …}` | Configure, toggle, kick relay clients, or clear relay server runtime log ring (hot-reloaded) |
+| POST | `/api/admin/relay-clients` | `{"action": "add"\|"reset_token"\|"toggle"\|"del", "client_id", …}` | Manage relay client credentials (PBKDF2-SHA256 stored in SQLite; deletion requires admin password confirmation) |
+| POST | `/api/admin/relay-port-policy` | `{"client_id", "public_port", "proto", "reach_mode", …}` | Set per-relayed-port forwarding mode (`tcp` or `web_auth`), reach mode (`intranet`/`lan`/`internet`), auth, and visitor IP lists |
+| POST | `/api/admin/relay-client` | `{"action": "save"\|"toggle"\|"rule_add"\|"rule_del"\|"reconnect"\|"clear_logs", …}` | Configure mapping client connection, TLS, and local-to-remote port mapping rules |
+| GET | `/api/admin/relay-logs` | `?target=server\|client&date=YYYY-MM-DD&lines=400` | Read daily archived relay runtime or client connection logs |
+| GET | `/api/admin/relay-visitors` | `?date=YYYY-MM-DD&lines=500` | Read isolated daily relay server visitor logs (split into allowed and blocked records) |
+| POST | `/api/admin/relay-visitors-clear` | `{"date": "YYYY-MM-DD"}` | Record UI display clear event without deleting local archived visitor logs |
 | POST | `/api/admin/update-check` | — | Check the GitHub Releases feed for a new version |
 | POST | `/api/admin/update-run` | — | Download + verify (`asset.digest`) + install the update after confirmation |
+| POST | `/api/admin/update-dismiss` | `{"version"}` | Dismiss and clear a persisted update failure banner state |
 
 ### Auth page — `http://127.0.0.1:<rotating auth port>`
 
@@ -242,16 +263,18 @@ Reach mode (default `local`, set at install): who can open the console at all �
 | `admin_mode` | `local` | who can reach the admin console: `local` (this machine only) / `lan` (private network) / `internet` (everyone); saved changes hot-apply (listener rebinds) |
 | `session_hours` | `4` | user session lifetime (sliding renewal) |
 | `admin_session_hours` | `12` | admin console session lifetime |
-| `auth_rotate_minutes` | `30` | auth page port rotation interval (60 s grace for the old port) |
+| `auth_rotate_minutes` | `30` | internal auth page port & token rotation interval (60 s grace for the previous pair) |
 | `cookie_name` | `portfleet_token` | user session cookie name (host-scoped) |
 | `ui_lang` | `"en"` | web UI language at first visit (`en` / `zh`, picked in the installer); switchable in every UI and persisted server-side |
 | `session_minutes` | *(none)* | gateway session lifetime in minutes (takes priority over legacy `session_hours`); configurable in the console |
 | `update_repo` | — | `owner/repo` for update checks (same feed as the Releases page) |
 | `gateway_ports` | `[]` | managed ports: `{name, listen, target, scheme, cert_mode?, cert?, key?}`; empty `target` = `http://<the IP the client used>:<listen>`; optional per-port `auth` (`required` default / `off` = no sign-in), `scope` (`{local, lan, wan: takeover\|bypass\|deny}`, default all `takeover`) and `extra` (per-class extra CIDR lists merged into that class) |
+| `relay_server` | `{"enabled": false, "control_port": 8024, …}` | built-in TCP relay server settings: `enabled`, `control_port`, `reach_mode` (`intranet` / `lan` / `internet`), `default_port_reach_mode`, `client_ip_whitelist`, `client_ip_blacklist`, `visitor_ip_whitelist`, `visitor_ip_blacklist`, `trusted_proxies`, `tls_enabled`, `tls_cert_mode`, `tls_certfile`, `tls_keyfile`, `max_packet_size`, `port_policies` (internal bridge ports `48000–49151` are reserved) |
+| `relay_client` | `{"enabled": false, "server_port": 8024, "rules": [], …}` | built-in mapping client settings: `enabled`, `server_host`, `server_port`, `client_id`, `token`, `tls_enabled`, `tls_ca_file`, `tls_insecure_skip_verify`, `max_packet_size`, `rules` (`[{public_port, target_host, target_port, inject_ip}]`) |
 | `net_classes` | *(built-in)* | how source IPs are classified for `scope`: `{local, lan, wan: [CIDR, ...]}`; built-in defaults = loopback for `local`, RFC 1918 / link-local / ULA for `lan`; anything unclassified counts as `wan` (conservative), and self-access (source = destination) is always `local` |
 | `firewall` | `{"mode": "off", "ips": []}` | global visitor firewall: `mode` = `off` (default) / `blacklist` (listed IPs dropped, others pass) / `whitelist` (listed IPs pass, others dropped); `ips` = single IPs or CIDRs (IPv4 / IPv6). Enforced at the network layer before `scope` and `auth`; the admin console is unaffected |
 
-Port constraints the program enforces for you: the auth page never binds a managed port or the admin port; shadow ports are drawn from a dedicated range (40000–46999, away from the Windows ephemeral range) and self-heal automatically if one is ever occupied.
+Port constraints the program enforces for you: the auth page never binds a managed port, relay port, or the admin port; shadow ports are drawn from `40000–46999`, gateway upstream source ports from `47000–47999`, and relay internal bridges from `48000–49151` (away from the Windows ephemeral range `49152–65535`), and shadow-port bind conflicts self-heal automatically if one is ever occupied.
 
 ## Project structure
 
@@ -260,18 +283,18 @@ PortFleet/
 ├── src/
 │   ├── launcher.py      # service launcher: watchdog, silent install/uninstall, auto-start
 │   ├── admin.py         # admin console server (Flask + waitress, hot reload)
-│   ├── authsvc.py       # auth page service (rotating random port)
+│   ├── authsvc.py       # internal rotating auth service (127.0.0.1 only, token+port rotation)
 │   ├── redirector.py    # WinDivert capture + port rewrite (shadow map, checksums)
 │   ├── policy.py        # shared source classification, firewall, and IP list engine
-│   ├── relay_common.py  # shared tunnel framing, TLS, PROXY Protocol, IP injection
+│   ├── relay_common.py  # shared tunnel framing, TLS, PROXY Protocol, HTTP stream parser, visitor logs
+│   ├── relay_i18n.py    # bilingual runtime log catalog for relay server & client
 │   ├── relay_server.py  # headless TCP port-mapping relay server
 │   ├── relay_client.py  # headless TCP port-mapping client
 │   ├── certgen.py       # TLS three-cert-mode handling
 │   ├── updater.py       # auto update (digest verify, swap, rollback)
-│   ├── gateway.js       # Node.js auth gateway + authenticated proxy
+│   ├── gateway.js       # Node.js auth gateway, inline auth proxy, and authenticated proxy
 │   ├── config.json      # default configuration
 │   └── pages/           # independent .html pages (admin / login / denied)
-├── tests/               # smoke suites (driver, admin API, e2e capture, frozen build)
 ├── installer/
 │   └── installer.py     # silent installer (embedded payload -> install dir)
 ├── build.py             # one-shot build chain -> dist/PortFleet.exe
@@ -290,6 +313,8 @@ PortFleet/
 
 **A managed port is not intercepted.** Check the service status on the admin console — the gateway and redirector must both be running. If a port was added while the redirector was down, re-save the port to reload the capture rules.
 
+**A remote mapping client gets `REACH_DENIED` when connecting.** Check **Port Mapping → Relay Server → Server Settings → Control reach mode**: `intranet` (Local) accepts only `127.0.0.1` connections. Switch to `lan` or `internet` and save (the client reconnects automatically without restarting).
+
 **Locked out / forgot the admin password.** Stop the service, delete `src\gateway.db` in the install directory and start again — the database is recreated with `admin` / `admin` (all accounts are reset).
 
 **How do I get traffic back to the original site immediately?** Remove the port from the managed list in the admin console. Capture rules reload live; the original listener was never touched, so traffic flows normally the moment the port is unmanaged.
@@ -299,9 +324,9 @@ PortFleet/
 ## Security notes
 
 - Default `admin` / `admin` is **forced to change** on first login
-- User passwords: PBKDF2-SHA256; login attempts are rate-limited
+- User passwords & relay client tokens: PBKDF2-SHA256; login and relay control auth attempts are rate-limited
 - Session cookies are host-scoped; admin and user sessions are separate and independently expiring
-- The auth page's random rotating port is the only exposed login surface
+- The internal auth service binds exclusively to `127.0.0.1` and rotates both port and random token every 30 minutes; external login traffic is inline-proxied on the managed port only after validating `(token, port)`, route whitelist, firewall/port reach policy, and a 5-minute IP-bound `pf_jump` cookie — direct access to a valid auth URL without arriving from the managed site, or access to any invalid/expired link, returns a plain `404 Not Found`
 - Updates are only ever installed after explicit administrator confirmation and `asset.digest` (SHA-256) verification
 
 ## Third-party software
@@ -336,13 +361,20 @@ The web UI is self-contained: no CDN, no external fonts, no analytics, no third-
 
 **New features**
 
-- Built-in TCP port-mapping relay server (`relay_server`, disabled by default): accepts remote mapping clients over TCP/TLS, stores client credentials as PBKDF2-SHA256 hashes in SQLite, supports per-control-port and per-mapped-port `intranet` / `lan` / `internet` reach modes and IP allowlists/blocklists, and provides both raw TCP relay and Web sign-in gate forwarding (bridging HTTP/HTTPS relayed ports into PortFleet's unified login gate and per-user port ACL).
-- Built-in TCP port-mapping client (`relay_client`, disabled by default): connects to a remote relay server over TCP/TLS with auto-reconnect, `BUSY` backoff, live rule updates, and optional real visitor IP injection (HTTP `X-Real-Ip`/`X-Forwarded-For` or HAProxy PROXY Protocol v2).
-- New **Port Mapping** tab in the web admin console (bilingual English / Simplified Chinese) for managing relay server settings, relay client credentials, per-port policies, mapping client connection settings, mapping rules, and runtime status/logs.
+- Built-in TCP port-mapping relay server (`relay_server`, disabled by default): accepts remote mapping clients over TCP/TLS, stores client credentials as PBKDF2-SHA256 hashes in SQLite, enforces global firewall plus per-control-port and per-mapped-port `intranet` / `lan` / `internet` reach modes and IP allowlists/blocklists, and provides both raw TCP relay and Web sign-in gate forwarding (bridging HTTP/HTTPS relayed ports into PortFleet's unified login gate and per-user port ACL).
+- Built-in TCP port-mapping client (`relay_client`, disabled by default): connects to a remote relay server over TCP/TLS with a v1-aligned single-flight reconnect state machine (30 s initial connect timeout, 10 s reconnect timeout, 15 s retry interval, 35 s `BUSY` backoff, stop on `DENIED`), bidirectional `PING`/`PONG` heartbeat diagnostic ring, live rule updates, and optional real visitor IP injection (HTTP `X-Real-Ip`/`X-Forwarded-For` or HAProxy PROXY Protocol v2).
+- Rotating inline-proxied authentication takeover: the internal auth service binds exclusively to `127.0.0.1` and rotates both random port and high-entropy random token every 30 minutes (`auth_state.json`); unauthenticated visitors on any managed port are redirected on the **same managed port** to `/<token>/<port>/?next=...` with a 5-minute IP-bound `HttpOnly` `pf_jump` cookie, validated against route whitelist, firewall, and port reach policy before inline reverse proxying — enabling internet-facing sign-in even when only a single web port (e.g. `80`) is open on the firewall. Direct access to a valid auth URL without arriving from the managed site, or access to any invalid/expired link, returns a plain `404 Not Found`.
+- Isolated daily relay logging: relay server runtime logs (`logs\relay-server-YYYY-MM-DD.log`), relay visitor logs (`logs\relay-visitors-YYYY-MM-DD.log`, split into Allowed/Blocked with incremental HTTP/1.x Keep-Alive multi-request parsing), and relay client connection logs (`logs\relay-client-YYYY-MM-DD.log`) each rotate by day and remain strictly isolated from takeover-port `logs\access-YYYY-MM-DD.log`.
+- Revamped **Port Mapping** admin tab (bilingual English / Simplified Chinese) with two-level sub-navigation (**Relay Server** and **Mapping Client**), full-width bottom log panels (Runtime / Visitor tabs for server; Connection Log for client) with date pickers, and history-safe UI Clear buttons (clearing updates only the UI display cursor without deleting local archived log files).
 
 **Improvements**
 
-- Unified source classification (`local` / `lan` / `internet`), global firewall, and IP list matching into a shared `policy` module used consistently across takeover ports and relay ports, with unified JSONL audit logging.
+- Unified source classification (`local` / `lan` / `internet`), global firewall, and IP list matching into a shared `policy` module used consistently across takeover ports and relay ports, with reserved internal bridge ports (`48000–49151`).
+- Added a fifth card ("Active mapped streams") to the third status row so all three status rows align evenly across five columns.
+
+**Fixes**
+
+- Persisted update-failure banner ("Update failed, rolled back: update process did not complete") no longer reappears after dismissal or manual upgrade to a newer version (`dismiss_error`, obsolete-target auto-clear, installer/startup stale-state cleanup).
 
 **1.1.2.0**
 
