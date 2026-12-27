@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """PortFleet authsvc.py - 统一网关认证页（随机端口，每30分钟/启动时自动轮换）"""
-import os, sys, json, time, socket, threading, secrets, sqlite3, hashlib
+import os, sys, re, json, time, socket, threading, secrets, sqlite3, hashlib
 from flask import Flask, request, render_template, redirect, make_response, jsonify
 from waitress import create_server
 # 共享会话闸门（launcher 同进程先 import admin，无环）：先入为主规则统一在 create_session
 from admin import create_session, _real_client_ip, clear_all_sessions, T
+import policy as _policy
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if getattr(sys, 'frozen', False):
@@ -13,7 +14,9 @@ CONFIG_PATH = os.path.join(BASE_DIR, 'config.json')
 DB_PATH = os.path.join(BASE_DIR, 'gateway.db')
 PAGES_DIR = os.path.join(BASE_DIR, 'pages')
 AUTH_STATE_PATH = os.path.join(BASE_DIR, 'auth_state.json')
-VERSION = '1.1.1.0'
+VERSION = '2.0.0.0'
+
+_AUTH_PREFIX_RE = re.compile(r'^/[A-Za-z0-9_-]{16,128}/\d{1,5}$')
 
 LOG_TAG = 'auth'
 LOG_DIR = os.path.join(os.path.dirname(sys.executable) if getattr(sys, 'frozen', False)
@@ -114,13 +117,55 @@ def ui_lang_api():
     return jsonify(ok=True, lang=cfg.get('ui_lang', 'en'))
 
 
+def _is_loopback_peer():
+    return (request.remote_addr or '') in ('127.0.0.1', '::1')
+
+
+def _inline_prefix():
+    """Return validated /<token>/<port> prefix injected by local gateway.js inline proxy, else ''."""
+    if not _is_loopback_peer():
+        return ''
+    p = (request.headers.get('X-PF-Auth-Prefix') or '').strip()
+    return p if _AUTH_PREFIX_RE.match(p) else ''
+
+
+def _inline_client_ip():
+    """Resolve real visitor IP: trust X-PF-Client-Ip only from loopback gateway inline proxy."""
+    if _is_loopback_peer():
+        hdr = (request.headers.get('X-PF-Client-Ip') or '').strip()
+        if hdr:
+            norm = _policy.normalize_ip(hdr)
+            try:
+                __import__('ipaddress').ip_address(norm)
+                return norm
+            except Exception:
+                pass
+    return _real_client_ip(request)
+
+
+def _inline_host():
+    if _is_loopback_peer():
+        h = (request.headers.get('X-PF-Original-Host') or '').strip()
+        if h:
+            return h
+    return request.host
+
+
+def _safe_next(nxt):
+    s = (nxt or '/').strip()
+    if s.startswith('/') or s.startswith('http://') or s.startswith('https://'):
+        return s
+    return '/'
+
+
 # ---------------- 页面路由 ----------------
 @app.route('/')
 def login_page():
-    nxt = request.args.get('next', '/')
+    nxt = _safe_next(request.args.get('next', '/'))
     err = request.args.get('error', '')
     cerr = request.args.get('change_error', '')
-    return render('login.html', NEXT=nxt, LOGIN_ERROR=err, CHANGE_ERROR=cerr, VERSION=VERSION,
+    prefix = _inline_prefix()
+    return render('login.html', AUTH_PREFIX=prefix, NEXT=nxt, LOGIN_ERROR=err, CHANGE_ERROR=cerr, VERSION=VERSION,
                   LANG=load_config().get('ui_lang', 'en'))
 
 
@@ -128,27 +173,29 @@ def login_page():
 def do_login():
     username = (request.form.get('username') or '').strip()
     password = request.form.get('password') or ''
-    nxt = request.form.get('next') or '/'
+    nxt = _safe_next(request.form.get('next') or '/')
+    prefix = _inline_prefix()
     conn = _db()
     row = conn.execute('SELECT * FROM users WHERE username=?', (username,)).fetchone()
     if not row or not verify_password(row['password_hash'], password):
         conn.close()
-        return redirect('/?next=%s&error=%s' % (nxt, T('账号或密码错误', 'Incorrect account or password.')))
+        return redirect('%s/?next=%s&error=%s' % (prefix, nxt, T('账号或密码错误', 'Incorrect account or password.')))
     if row['username'] == 'admin':
         # 仅默认管理员账号 admin 不作为网站访问账号（2026-12-08 确认语义：不是所有管理员）
         conn.close()
-        return redirect('/?next=%s&error=%s' % (nxt, T('默认管理员账号不能作为网站访问账号', 'The default admin account cannot be used as a website sign-in account.')))
+        return redirect('%s/?next=%s&error=%s' % (prefix, nxt, T('默认管理员账号不能作为网站访问账号', 'The default admin account cannot be used as a website sign-in account.')))
     cfg2 = load_config()
     token, secs, err = create_session(conn, username, 'gateway',
-                                      client_ip=_real_client_ip(request),
+                                      client_ip=_inline_client_ip(),
                                       user_agent=request.headers.get('User-Agent') or '')
     conn.close()
     if err:
-        return redirect('/?next=%s&error=%s' % (nxt, err))
+        return redirect('%s/?next=%s&error=%s' % (prefix, nxt, err))
     resp = redirect(nxt)
-    # 会话 cookie（不设 Max-Age/Expires）：关浏览器即失效（2026-12-11 规则）
+    # 会话 cookie（不设 Max-Age/Expires）：关浏览器即失效（2026-12-11 规则）；登录成功即清除短时跳转态 cookie
     resp.set_cookie(cfg2.get('cookie_name', 'portfleet_token'), token,
                     httponly=True, samesite='Lax', path='/')
+    resp.set_cookie('pf_jump', '', max_age=0, path='/')
     return resp
 
 
@@ -158,6 +205,7 @@ def do_change():
     old_password = request.form.get('old_password') or ''
     new_password = request.form.get('new_password') or ''
     new_password2 = request.form.get('new_password2') or ''
+    prefix = _inline_prefix()
     msg = ''
     if len(new_password) < 4:
         msg = T('新密码至少 4 位', 'New password must be at least 4 characters.')
@@ -176,19 +224,20 @@ def do_change():
             conn.execute('DELETE FROM sessions WHERE username=?', (username,))
             conn.commit()
             conn.close()
-            return render('login.html', NEXT='/', LOGIN_ERROR='', LANG=load_config().get('ui_lang', 'en'),
+            return render('login.html', AUTH_PREFIX=prefix, NEXT='/', LOGIN_ERROR='', LANG=load_config().get('ui_lang', 'en'),
                           CHANGE_ERROR=T('OK：密码修改成功，请重新登录', 'OK: password changed. Please sign in again.'), VERSION=VERSION)
         conn.close()
-    return redirect('/?change_error=%s' % msg)
+    return redirect('%s/?change_error=%s' % (prefix, msg))
 
 
 @app.route('/denied')
 def denied_page():
+    prefix = _inline_prefix()
     return render('denied.html', LANG=load_config().get('ui_lang', 'en'),
                   USERNAME=request.args.get('username', '-'),
                   PORT=request.args.get('port', '-'),
                   NEXT=request.args.get('next', '/'),
-                  AUTH_URL=_auth_url(),
+                  AUTH_URL=prefix or _auth_url(),
                   VERSION=VERSION)
 
 
@@ -196,15 +245,15 @@ def _auth_url():
     try:
         with open(AUTH_STATE_PATH, encoding='utf-8') as f:
             st = json.load(f)
-        host = request.host.split(':')[0] if request.host else '127.0.0.1'
+        host = _inline_host().split(':')[0] if _inline_host() else '127.0.0.1'
         return 'http://%s:%d' % (host, st.get('port', 0))
     except Exception:
         return ''
 
 
-# ---------------- 轮换机制 ----------------
+# ---------------- 轮换机制（独立随机端口 + 随机 token 同步轮换，仅绑 127.0.0.1 由网关内联代理接管） ----------------
 def rotate():
-    """换新随机端口；旧端口留 60s 宽限"""
+    """换新随机端口与高熵随机 token；旧端口与旧 token 保留 60s 宽限；仅监听 127.0.0.1"""
     global _current_server, _old_servers, _rotate_timer
     with _lock:
         if _rotate_timer is not None:
@@ -212,8 +261,20 @@ def rotate():
                 _rotate_timer.cancel()
             except Exception:
                 pass
+        prev_port, prev_token, prev_expires = 0, '', 0
+        try:
+            if os.path.exists(AUTH_STATE_PATH):
+                with open(AUTH_STATE_PATH, 'r', encoding='utf-8') as f:
+                    old_st = json.load(f)
+                if isinstance(old_st, dict) and old_st.get('port') and old_st.get('token'):
+                    prev_port = int(old_st.get('port') or 0)
+                    prev_token = str(old_st.get('token') or '')
+                    prev_expires = int(time.time()) + 60
+        except Exception:
+            pass
         port = pick_random_port()
-        server = create_server(app, host='0.0.0.0', port=port, threads=6, ident='PortFleet-Auth')
+        token = secrets.token_urlsafe(24)
+        server = create_server(app, host='127.0.0.1', port=port, threads=6, ident='PortFleet-Auth')
         t = threading.Thread(target=server.run, daemon=True)
         t.start()
         old = _current_server
@@ -222,11 +283,20 @@ def rotate():
             _old_servers.append(old)
             threading.Timer(60.0, lambda: _retire(old)).start()
         nxt = time.time() + load_config().get('auth_rotate_minutes', 30) * 60
+        state_obj = {
+            'port': port,
+            'token': token,
+            'prev_port': prev_port,
+            'prev_token': prev_token,
+            'prev_expires': prev_expires,
+            'next_rotate': nxt,
+            'version': VERSION,
+        }
         tmp = AUTH_STATE_PATH + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump({'port': port, 'next_rotate': nxt, 'version': VERSION}, f)
+            json.dump(state_obj, f)
         os.replace(tmp, AUTH_STATE_PATH)
-        _log('auth port switched -> %d' % port)
+        _log('auth port switched -> 127.0.0.1:%d (inline token rotated)' % port)
         _rotate_timer = threading.Timer(load_config().get('auth_rotate_minutes', 30) * 60, rotate)
         _rotate_timer.daemon = True
         _rotate_timer.start()

@@ -800,7 +800,7 @@ const I18N = {
     'fw_blacklist_label': 'Blacklist (listed IPs are dropped)', 'fw_whitelist_label': 'Whitelist (all others dropped)',
     'ph_fw_ip': 'IP or CIDR, e.g. 10.0.0.0/8',
     'hint_firewall': 'Global firewall for all takeover ports, applied before the access policy above (network-layer drop; the admin console is never affected). Blacklist mode: listed IPs are dropped, all others pass. Whitelist mode: listed IPs pass, all others are dropped. Type an IP or CIDR (e.g. 10.0.0.0/8) and click Add (Enter works); click x to remove, IPv4/IPv6. The two lists are kept separately - switching modes never mixes them. Note: in whitelist mode local tests are dropped too - add 127.0.0.1 to the list. Dropped visitors are written to the access log. Applies in about 5 seconds.',
-    'stat_admin_port': 'Admin port', 'stat_auth_port': 'Access port (line)', 'stat_next_rotate': 'Rotation countdown',
+    'stat_admin_port': 'Admin port', 'stat_auth_port': 'Access port (line)', 'auth_inline_badge': 'Inline proxy', 'stat_next_rotate': 'Rotation countdown',
     'stat_rotate_min': 'Auth validity (min)', 'stat_session_min': 'Session validity (min)',
     'stat_ports': 'Takeover ports', 'stat_users': 'Users', 'stat_online_users': 'Users online', 'stat_gateway': 'Gateway', 'stat_redirector': 'Driver',
     'running': 'Running', 'stopped': 'Stopped', 'unknown': 'Unknown',
@@ -905,7 +905,7 @@ const I18N = {
     'fw_blacklist_label': '黑名单（名单内拒绝访问）', 'fw_whitelist_label': '白名单（名单外拒绝）',
     'ph_fw_ip': 'IP 或网段，如 10.0.0.0/8',
     'hint_firewall': '全局防火墙，作用于全部接管端口，先于上方访问策略生效（网络层拦截，管理端口不受影响）。黑名单模式：名单内 IP 拒绝访问，其他一律放行；白名单模式：名单内 IP 放行，其他一律拒绝。输入 IP 或网段（如 10.0.0.0/8）后点添加（回车也行），点 \\u2715 移除，支持 IPv4/IPv6；黑白两份名单分别保管，切换模式互不影响。注意：白名单模式下本机测试也会被拒，记得把 127.0.0.1 加进名单。被拒访客会记录在访问日志。约 5 秒热生效。',
-    'stat_admin_port': '管理端口', 'stat_auth_port': '访问端口（线路）', 'stat_next_rotate': '端口轮换倒计时',
+    'stat_admin_port': '管理端口', 'stat_auth_port': '访问端口（线路）', 'auth_inline_badge': '内联接管', 'stat_next_rotate': '端口轮换倒计时',
     'stat_rotate_min': '认证有效期（分钟）', 'stat_session_min': '会话有效期（分钟）',
     'stat_ports': '接管端口数', 'stat_users': '用户总数', 'stat_online_users': '在线用户数', 'stat_gateway': '网关组件', 'stat_redirector': '驱动组件',
     'running': '运行中', 'stopped': '未运行', 'unknown': '未知',
@@ -1391,9 +1391,10 @@ async function loadAll() {
   window._nextRotateTs = s.auth_next_rotate_ts || 0;
   const cnt = window._nextRotateTs > 0 ? '<span id="next-cnt"></span>' : '';
   const card = ([k, v]) => `<div class="item"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+  const authPortHtml = esc(s.auth_port || '-') + (s.auth_inline ? '<span style="margin-left:8px;padding:2px 7px;font-size:11px;border-radius:4px;background:#0c4a6e;color:#38bdf8;vertical-align:3px">' + t('auth_inline_badge') + '</span>' : '');
   $('stat').innerHTML = [
     [t('stat_admin_port'), s.admin_port],
-    [t('stat_auth_port'), s.auth_port],
+    [t('stat_auth_port'), authPortHtml],
     [t('stat_next_rotate'), cnt + '<button style="margin-left:12px;padding:3px 10px;font-size:11px;vertical-align:2px" onclick="rotateNow()">' + t('rotate_now') + '</button>'],
     [t('stat_rotate_min'), s.auth_rotate_minutes],
     [t('stat_session_min'), s.session_minutes]

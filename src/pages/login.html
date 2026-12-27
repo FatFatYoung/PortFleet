@@ -42,7 +42,7 @@
     <div class="tab" id="tab-change" onclick="showTab('change')" data-i18n="tab_change">修改密码</div>
   </div>
 
-  <form id="form-login" method="POST" action="/login">
+  <form id="form-login" method="POST" action="{{AUTH_PREFIX}}/login">
     <input type="hidden" name="next" value="{{NEXT}}">
     <label data-i18n="account">账号</label>
     <input type="text" name="username" autocomplete="username" autofocus>
@@ -52,7 +52,7 @@
     <button type="submit" data-i18n="btn_login">登录并进入</button>
   </form>
 
-  <form id="form-change" method="POST" action="/change" style="display:none">
+  <form id="form-change" method="POST" action="{{AUTH_PREFIX}}/change" style="display:none">
     <label data-i18n="account">账号</label>
     <input type="text" name="username" autocomplete="username">
     <label data-i18n="old_pass">原密码</label>
@@ -106,7 +106,7 @@ function applyLang(lang) {
 async function setLang(lang) {
   applyLang(lang);
   try {
-    await fetch('/api/lang', {
+    await fetch('{{AUTH_PREFIX}}/api/lang', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({lang: lang})

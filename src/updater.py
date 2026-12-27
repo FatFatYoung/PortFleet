@@ -38,7 +38,7 @@ KEEP_NAMES = {
     'src/config.json', 'src/gateway.db', 'src/gateway.db-wal', 'src/gateway.db-shm',
     'src/update_state.json', 'src/auth_state.json', 'src/admin_port_state.json',
     'src/redirector_status.json', 'src/relay_server_status.json',
-    'src/relay_client_status.json', 'src/relay_cmd.json',
+    'src/relay_client_status.json', 'src/relay_cmd.json', 'src/pf_gate.key',
 }
 
 

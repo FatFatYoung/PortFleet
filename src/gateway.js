@@ -8,6 +8,7 @@ const path = require('path');
 const zlib = require('zlib');
 const net = require('net');
 const tls = require('tls');
+const crypto = require('crypto');
 const httpProxy = require('http-proxy');
 
 // 日志统一带时间戳（YYYY-MM-DD HH:MM:SS 本地时间，与 Python 侧格式一致）
@@ -36,7 +37,40 @@ const CONFIG_PATH = path.join(BASE_DIR, 'config.json');
 const SHADOW_MAP_PATH = path.join(BASE_DIR, 'shadow_map.json');
 const AUTH_STATE_PATH = path.join(BASE_DIR, 'auth_state.json');
 const ADMIN_STATE_PATH = path.join(BASE_DIR, 'admin_port_state.json');
+const GATE_KEY_PATH = path.join(BASE_DIR, 'pf_gate.key');
 const CERTS_DIR = path.join(BASE_DIR, 'certs');
+
+const JUMP_TTL_SEC = 300;
+const INLINE_AUTH_RE = /^\/([A-Za-z0-9_-]{16,128})\/(\d{1,5})(\/.*)?$/;
+const AUTH_ALLOWED_SUBPATHS = new Set(['/', '/login', '/change', '/denied', '/api/lang']);
+const authProbeLog = new Map();
+const portGateCache = new Map();
+let _gateKeyBuf = null;
+
+function getGateKey() {
+    if (_gateKeyBuf) return _gateKeyBuf;
+    try {
+        if (fs.existsSync(GATE_KEY_PATH)) {
+            const raw = fs.readFileSync(GATE_KEY_PATH, 'utf8').trim();
+            if (raw.length >= 32) { _gateKeyBuf = Buffer.from(raw, 'utf8'); return _gateKeyBuf; }
+        }
+    } catch (e) {}
+    const key = crypto.randomBytes(32).toString('hex');
+    try {
+        const tmp = GATE_KEY_PATH + '.tmp';
+        fs.writeFileSync(tmp, key, { mode: 0o600 });
+        fs.renameSync(tmp, GATE_KEY_PATH);
+    } catch (e) {}
+    _gateKeyBuf = Buffer.from(key, 'utf8');
+    return _gateKeyBuf;
+}
+
+function timingSafeStrEq(a, b) {
+    const ba = Buffer.from(String(a || ''), 'utf8');
+    const bb = Buffer.from(String(b || ''), 'utf8');
+    if (ba.length === 0 || ba.length !== bb.length) return false;
+    return crypto.timingSafeEqual(ba, bb);
+}
 
 let config = {};
 let shadowMap = {};
@@ -237,18 +271,230 @@ function adminBase() {
     }
 }
 
-let _authPortCache = { mtimeMs: 0, port: 0 };
-function authPort() {
+let _authStateCache = { mtimeMs: 0, st: null };
+function authState() {
     try {
         const st = fs.statSync(AUTH_STATE_PATH);
-        if (st.mtimeMs !== _authPortCache.mtimeMs) {
+        if (st.mtimeMs !== _authStateCache.mtimeMs) {
             const s = readJson(AUTH_STATE_PATH, {});
-            _authPortCache = { mtimeMs: st.mtimeMs, port: s.port || 0 };
+            _authStateCache = { mtimeMs: st.mtimeMs, st: s || {} };
         }
-        return _authPortCache.port;
+        return _authStateCache.st || {};
     } catch (e) {
-        return 0;
+        return {};
     }
+}
+function authPort() {
+    return Number(authState().port || 0);
+}
+function matchAuthTokenPort(reqTok, reqPort) {
+    const st = authState();
+    const portNum = Number(reqPort);
+    if (!reqTok || !Number.isInteger(portNum) || portNum < 1 || portNum > 65535) return { ok: false };
+    const curPort = Number(st.port || 0);
+    const curTok = String(st.token || '');
+    if (curPort && curTok && portNum == curPort && timingSafeStrEq(reqTok, curTok)) {
+        return { ok: true, token: curTok, port: curPort, prefix: '/' + curTok + '/' + curPort };
+    }
+    const prevPort = Number(st.prev_port || 0);
+    const prevTok = String(st.prev_token || '');
+    const prevExp = Number(st.prev_expires || 0);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (prevPort && prevTok && prevExp > 0 && nowSec <= prevExp && portNum == prevPort && timingSafeStrEq(reqTok, prevTok)) {
+        return { ok: true, token: prevTok, port: prevPort, prefix: '/' + prevTok + '/' + prevPort };
+    }
+    return { ok: false };
+}
+
+function parseNamedCookie(raw, name) {
+    if (!raw) return '';
+    for (const part of String(raw).split(';')) {
+        const [k, v] = part.trim().split('=');
+        if (k === name) {
+            try { return decodeURIComponent(v || ''); } catch (e) { return v || ''; }
+        }
+    }
+    return '';
+}
+
+function signJumpCookie(clientIp, tok, port) {
+    const payloadObj = {
+        ip: String(clientIp || ''),
+        tok: String(tok || ''),
+        port: Number(port || 0),
+        exp: Math.floor(Date.now() / 1000) + JUMP_TTL_SEC,
+    };
+    const payload = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
+    const sig = crypto.createHmac('sha256', getGateKey()).update(payload).digest('base64url');
+    return payload + '.' + sig;
+}
+
+function verifyJumpCookie(rawCookie, clientIp, tok, port) {
+    if (!rawCookie) return false;
+    const dot = rawCookie.indexOf('.');
+    if (dot <= 0) return false;
+    const payload = rawCookie.slice(0, dot);
+    const sig = rawCookie.slice(dot + 1);
+    const expected = crypto.createHmac('sha256', getGateKey()).update(payload).digest('base64url');
+    if (!timingSafeStrEq(sig, expected)) return false;
+    let obj;
+    try { obj = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch (e) { return false; }
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!obj || Number(obj.exp || 0) < nowSec) return false;
+    if (String(obj.ip || '') !== String(clientIp || '')) return false;
+    if (!timingSafeStrEq(String(obj.tok || ''), String(tok || ''))) return false;
+    if (Number(obj.port || 0) !== Number(port || 0)) return false;
+    return true;
+}
+
+function resolveReqClientIp(req, sockIp) {
+    const peer = ipOnly(sockIp);
+    if (peer === '127.0.0.1' || peer === '::1') {
+        const xff = req.headers['x-forwarded-for'] || '';
+        const ri = req.headers['x-real-ip'] || '';
+        return realClientIp(peer, xff, ri);
+    }
+    return peer;
+}
+
+function logAuthProbe(clientIp, listen, reason, reqPort) {
+    const key = clientIp + '|' + reason;
+    const now = Date.now();
+    if ((authProbeLog.get(key) || 0) > now - 60000) return;
+    if (authProbeLog.size > 1024) {
+        for (const [k, ts] of authProbeLog) if (now - ts > 60000) authProbeLog.delete(k);
+    }
+    authProbeLog.set(key, now);
+    accessLog({
+        event: 'auth_probe', port: Number(listen), auth_port: Number(reqPort || 0),
+        reason: reason, client_ip: clientIp, ...visitorLanPublic(clientIp),
+    });
+}
+
+async function checkPortGate(clientIp, listen) {
+    const key = clientIp + '|' + listen;
+    const now = Date.now();
+    const hit = portGateCache.get(key);
+    if (hit && hit.exp > now) return hit.ok;
+    const r = await adminPost('/api/gw-port-gate', { ip: clientIp, port: Number(listen) });
+    const ok = !!(r && r.allowed === true);
+    if (portGateCache.size > 1024) {
+        for (const [k, v] of portGateCache) if (v.exp <= now) portGateCache.delete(k);
+    }
+    portGateCache.set(key, { ok, exp: now + 2000 });
+    return ok;
+}
+
+function buildAuthLocation(req, isTls, listen, nextUrl, clientIp, isDenied, username) {
+    const st = authState();
+    const ap = Number(st.port || 0);
+    const tok = String(st.token || '');
+    if (!ap || !tok) return null;
+    const scheme = isTls ? 'https' : 'http';
+    const rawHost = String((req && req.headers && req.headers.host) || '').trim();
+    let hostOnly = rawHost.replace(/:\d+$/, '').replace(/^\[|\]$/g, '') || '127.0.0.1';
+    const jumpVal = signJumpCookie(clientIp, tok, ap);
+    const cookieHeader = 'pf_jump=' + encodeURIComponent(jumpVal) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + JUMP_TTL_SEC;
+    let loc;
+    if (isDenied) {
+        loc = scheme + '://' + hostOnly + '/' + tok + '/' + ap + '/denied?username=' + encodeURIComponent(username || '') + '&port=' + encodeURIComponent(listen) + '&next=' + encodeURIComponent(nextUrl || '/');
+    } else {
+        loc = scheme + '://' + hostOnly + '/' + tok + '/' + ap + '/?next=' + encodeURIComponent(nextUrl || '/');
+    }
+    return { loc, cookieHeader };
+}
+
+async function handleInlineAuth(req, res, listen, logIp, markInline) {
+    const purl = (req.url || '').split('?')[0];
+    const m = INLINE_AUTH_RE.exec(purl);
+    if (!m) return false;
+    const reqTok = m[1];
+    const reqPort = parseInt(m[2], 10);
+    const subPath = m[3] || '/';
+    const clientIp = resolveReqClientIp(req, logIp.client_ip);
+
+    const sendClean404 = () => {
+        markInline();
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end('Not Found');
+    };
+
+    // 1. Validate (token, port) against current rotation (or active 60s grace)
+    const matched = matchAuthTokenPort(reqTok, reqPort);
+    if (!matched.ok) {
+        // If an already signed-in user visits an ordinary two-segment path on the upstream site,
+        // pass through untouched. Otherwise return clean 404 with zero PortFleet fingerprint.
+        const curAuth = await checkAuth(req, listen);
+        if (curAuth && !curAuth.denied) return false;
+        logAuthProbe(clientIp, listen, 'invalid_token_or_port', reqPort);
+        sendClean404();
+        return true;
+    }
+
+    // 2. Strict route whitelist (blocks /api/rotate, /api/reschedule, /api/gw-*, traversal)
+    if (!AUTH_ALLOWED_SUBPATHS.has(subPath)) {
+        logAuthProbe(clientIp, listen, 'disallowed_subpath', reqPort);
+        sendClean404();
+        return true;
+    }
+
+    // 3. Enforce global firewall and per-port local/lan/internet policy
+    const gateOk = await checkPortGate(clientIp, listen);
+    if (!gateOk) {
+        logAuthProbe(clientIp, listen, 'port_gate_denied', reqPort);
+        sendClean404();
+        return true;
+    }
+
+    // 4. Require valid short-lived pf_jump cookie issued by a redirect from the protected site itself
+    const jumpVal = parseNamedCookie(req.headers.cookie || '', 'pf_jump');
+    if (!verifyJumpCookie(jumpVal, clientIp, reqTok, reqPort)) {
+        logAuthProbe(clientIp, listen, 'direct_or_no_jump', reqPort);
+        sendClean404();
+        return true;
+    }
+
+    // 5. All checks passed -> inline reverse proxy to local 127.0.0.1:<reqPort>
+    markInline();
+    const queryPart = (req.url || '').slice(purl.length);
+    const fwdPath = subPath + queryPart;
+    const fwdHeaders = {};
+    for (const [k, v] of Object.entries(req.headers)) {
+        const lk = k.toLowerCase();
+        if (lk === 'x-pf-auth-prefix' || lk === 'x-pf-client-ip' || lk === 'x-pf-original-host' || lk === 'x-forwarded-for' || lk === 'x-real-ip' || lk === 'host') continue;
+        fwdHeaders[k] = v;
+    }
+    fwdHeaders['host'] = '127.0.0.1:' + reqPort;
+    fwdHeaders['x-pf-auth-prefix'] = matched.prefix;
+    fwdHeaders['x-pf-client-ip'] = clientIp;
+    fwdHeaders['x-pf-original-host'] = req.headers.host || '';
+    fwdHeaders['x-real-ip'] = clientIp;
+    fwdHeaders['x-forwarded-for'] = clientIp;
+
+    const upReq = http.request({
+        host: '127.0.0.1',
+        port: reqPort,
+        method: req.method,
+        path: fwdPath,
+        headers: fwdHeaders,
+        agent: gwAgentHttp,
+    }, (upRes) => {
+        const respHeaders = Object.assign({}, upRes.headers);
+        respHeaders['cache-control'] = 'no-store';
+        res.writeHead(upRes.statusCode || 200, respHeaders);
+        upRes.pipe(res);
+    });
+    upReq.on('error', (e) => {
+        console.error('[gw] inline auth proxy failed (port ' + reqPort + '):', e.code || e.message);
+        if (!res.headersSent) {
+            res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end('Service Unavailable');
+        } else {
+            try { res.end(); } catch (e2) {}
+        }
+    });
+    req.pipe(upReq);
+    return true;
 }
 
 function cookieToken(req) {
@@ -372,12 +618,14 @@ async function checkAuth(req, port, opts) {
     return res;
 }
 
-function redirectToAuth(res, reqHost, port, nextUrl) {
-    const ap = authPort();
-    if (!ap) { res.writeHead(503, { 'Content-Type': 'text/plain' }); res.end('Service unavailable'); return; }
-    const host = (reqHost || '').split(':')[0] || '127.0.0.1';
-    const authUrl = 'http://' + host + ':' + ap + '/?next=' + encodeURIComponent(nextUrl);
-    res.writeHead(302, { 'Location': authUrl, 'Cache-Control': 'no-store' });
+function redirectToAuth(res, req, isTls, port, nextUrl, clientIp) {
+    const built = buildAuthLocation(req, isTls, port, nextUrl, clientIp, false, '');
+    if (!built) { res.writeHead(503, { 'Content-Type': 'text/plain' }); res.end('Service unavailable'); return; }
+    res.writeHead(302, {
+        'Location': built.loc,
+        'Set-Cookie': built.cookieHeader,
+        'Cache-Control': 'no-store',
+    });
     res.end();
 }
 
@@ -527,17 +775,22 @@ function startListener(entry) {
     const isTls = (entry.scheme === 'https');
 
     const handler = async (req, res) => {
+        // Strip any client-forged internal inline-auth headers immediately at entry
+        delete req.headers['x-pf-auth-prefix'];
+        delete req.headers['x-pf-client-ip'];
+        delete req.headers['x-pf-original-host'];
         // 页面心跳端点（注入脚本调用）：不回源，管在线状态与“关页即断”
         const purl = (req.url || '').split('?')[0];
-        // 用户访问日志：finish/close 统一记一行（200/302/401/断连全覆盖）；心跳不记
+        // 用户访问日志：finish/close 统一记一行（200/302/401/断连全覆盖）；心跳与内联认证由自身分支记日志
         // IP 全字段入口就地捕获：socket 收摊后 remoteAddress 会丢（close 先于 finish 触发时记成空串，
         // 浏览器 keep-alive 才碰巧有值）——2026-12-11 "不能正确捕获用户 ip"病灶
         const logIp = { client_ip: ipOnly(req.socket.remoteAddress) };
         let logUser = '';
+        let isInlineAuth = false;
         if (purl !== '/__portfleet_hb' && purl !== '/__portfleet_hb.js') {
             let logDone = false;
             const doLog = () => {
-                if (logDone) return;
+                if (logDone || isInlineAuth) return;
                 logDone = true;
                 const xff = req.headers['x-forwarded-for'] || '';
                 const realIp = req.headers['x-real-ip'] || '';
@@ -553,6 +806,10 @@ function startListener(entry) {
             };
             res.on('finish', doLog);
             res.on('close', doLog);
+        }
+        // Inline proxy auth takeover: /<token>/<port>/... -> strict validation, clean 404 on invalid/direct access
+        if (await handleInlineAuth(req, res, listen, logIp, () => { isInlineAuth = true; })) {
+            return;
         }
         // 心跳脚本文件（CSP script-src 'self' 放行的下发通道）
         if (req.method === 'GET' && purl === '/__portfleet_hb.js') {
@@ -571,11 +828,15 @@ function startListener(entry) {
                 // 必须 ≤10s 由这里发现并 401 跳认证页——不能吃 10s 缓存假装还活着
                 const a = await checkAuth(req, listen, { fresh: true });
                 if (!a) {
-                    // 会话过期/无效：401 让页面脚本立刻跳认证页（否则浏览器缓存着旧页，要 Ctrl+F5 才发现过期）
-                    const ap = authPort();
-                    const h = ((req.headers.host || '').split(':')[0]) || '127.0.0.1';
-                    res.writeHead(401, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-                    res.end(JSON.stringify({ auth: ap ? ('http://' + h + ':' + ap + '/') : '' }));
+                    // 会话过期/无效：401 让页面脚本立刻跳认证页（同时下发短时 pf_jump）
+                    const host = req.headers.host || ('127.0.0.1:' + listen);
+                    const nextU = (isTls ? 'https' : 'http') + '://' + host + '/';
+                    const cip = resolveReqClientIp(req, logIp.client_ip);
+                    const built = buildAuthLocation(req, isTls, listen, nextU, cip, false, '');
+                    const hdrs = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+                    if (built) hdrs['Set-Cookie'] = built.cookieHeader;
+                    res.writeHead(401, hdrs);
+                    res.end(JSON.stringify({ auth: built ? built.loc : '' }));
                     return;
                 }
                 if (a && !a.denied && a.username && d.page_id) {
@@ -612,12 +873,18 @@ function startListener(entry) {
         }
         const host = req.headers.host || ('127.0.0.1:' + listen);
         const nextUrl = (isTls ? 'https' : 'http') + '://' + host + req.url;
+        const clientIp = resolveReqClientIp(req, logIp.client_ip);
         const auth = await checkAuth(req, listen);
         logUser = (auth && auth.username) || '';
-        if (!auth) { redirectToAuth(res, req.headers.host, listen, nextUrl); return; }
+        if (!auth) { redirectToAuth(res, req, isTls, listen, nextUrl, clientIp); return; }
         if (auth.denied) {
-            const ap = authPort();
-            res.writeHead(302, { 'Location': 'http://' + (req.headers.host || '').split(':')[0] + ':' + ap + '/denied?username=' + encodeURIComponent(auth.username) + '&port=' + listen + '&next=' + encodeURIComponent(nextUrl) });
+            const built = buildAuthLocation(req, isTls, listen, nextUrl, clientIp, true, auth.username);
+            if (!built) { res.writeHead(503, { 'Content-Type': 'text/plain' }); res.end('Service unavailable'); return; }
+            res.writeHead(302, {
+                'Location': built.loc,
+                'Set-Cookie': built.cookieHeader,
+                'Cache-Control': 'no-store',
+            });
             res.end();
             return;
         }
@@ -643,6 +910,13 @@ function startListener(entry) {
     }
 
     server.on('upgrade', async (req, socket, head) => {
+        delete req.headers['x-pf-auth-prefix'];
+        delete req.headers['x-pf-client-ip'];
+        delete req.headers['x-pf-original-host'];
+        if (INLINE_AUTH_RE.test((req.url || '').split('?')[0])) {
+            socket.destroy();
+            return;
+        }
         // IP 全字段入口就地捕获（await 期间 socket 收摊会丢 remoteAddress，同 http 病灶）
         const wsIp = { client_ip: ipOnly(req.socket.remoteAddress) };
         let target = targetOf(entry, req.socket.localAddress);

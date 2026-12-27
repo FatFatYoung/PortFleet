@@ -639,6 +639,51 @@ def gw_auth_check():
     ok = db.execute('SELECT 1 FROM user_ports WHERE username=? AND port=?', (user, port)).fetchone()
     return jsonify(valid=True, authorized=bool(ok), username=user)
 
+
+@app.route('/api/gw-port-gate', methods=['POST'])
+@local_only
+def gw_port_gate():
+    """Allow local gateway.js to verify global firewall & per-port local/lan/internet policy
+    before serving any inline-proxied authentication page."""
+    data = request.get_json(force=True, silent=True) or {}
+    src_ip = _policy.normalize_ip(data.get('ip') or '')
+    try:
+        port = int(data.get('port') or 0)
+    except (TypeError, ValueError):
+        return jsonify(allowed=False, reason='bad_port')
+    if not src_ip or not (1 <= port <= 65535):
+        return jsonify(allowed=False, reason='bad_args')
+    cfg = load_config()
+    fw = cfg.get('firewall') if isinstance(cfg.get('firewall'), dict) else {}
+    mode = fw.get('mode') or 'off'
+    if mode not in ('off', 'blacklist', 'whitelist'):
+        mode = 'off'
+    raw_ips = fw.get(mode) if mode in ('blacklist', 'whitelist') else []
+    if not isinstance(raw_ips, list):
+        raw_ips = fw.get('ips') or []
+    fw_nets = _policy.parse_nets(raw_ips)
+    fw_ok, _ = _policy.firewall_decision(mode, fw_nets, src_ip)
+    if not fw_ok:
+        return jsonify(allowed=False, reason='firewall')
+    net_classes = _policy.resolve_net_classes(cfg.get('net_classes'))
+    entry = None
+    for p in (cfg.get('gateway_ports') or []):
+        if isinstance(p, dict) and int(p.get('listen') or 0) == port:
+            entry = p
+            break
+    if not entry:
+        return jsonify(allowed=False, reason='unknown_port')
+    local_ip = ''
+    try:
+        local_ip = (request.host or '').split(':')[0]
+    except Exception:
+        pass
+    scope = entry.get('scope') if isinstance(entry.get('scope'), dict) else {}
+    extra = entry.get('extra') if isinstance(entry.get('extra'), dict) else {}
+    extra_nets = {cls: _policy.parse_nets(extra.get(cls)) for cls in _policy.SCOPE_CLASSES}
+    ok, cls_name = _policy.relay_source_allowed(src_ip, local_ip, scope, net_classes, extra_nets)
+    return jsonify(allowed=bool(ok), reason='' if ok else ('scope:' + cls_name))
+
 @app.route('/api/gw-login', methods=['POST'])
 @local_only
 def gw_login():
@@ -998,6 +1043,7 @@ def admin_state():
 
     return jsonify(ok=True, username=user, version=VERSION,
                    admin_port=cfg.get('admin_port', 28765), admin_mode=_admin_mode(cfg), auth_port=auth_port,
+                   auth_inline=True,
                    auth_next_rotate=auth_next, auth_next_rotate_ts=auth_next_ts,
                    auth_rotate_minutes=cfg.get('auth_rotate_minutes', 30),
                    session_minutes=session_min,
