@@ -464,6 +464,7 @@
             <div class="row" style="margin-top:18px">
               <button class="green" onclick="saveRelayServer()" data-i18n="btn_save_settings">保存设置</button>
             </div>
+            <div class="muted" data-i18n="hint_relay_srv">控制口和每个中继端口均受全局防火墙与本地/局域网/互联网模式控制；约 1-3 秒热生效。</div>
           </div>
         </div>
 
@@ -751,6 +752,7 @@ const I18N = {
     'ph_client_wl': 'Comma-separated, empty = allow all', 'ph_client_bl': 'Comma-separated, empty = none',
     'ph_visitor_wl': 'Comma-separated, empty = allow all', 'ph_visitor_bl': 'Comma-separated, empty = none',
     'ph_trusted_proxies': 'Loopback 127.0.0.1,::1 trusted by default',
+    'hint_relay_srv': 'Both the control port and every mapped port follow the global firewall and Local/LAN/Internet reach modes. Hot-reloads within 1-3 seconds.',
     'col_client_id': 'Client ID', 'col_allowed_ports': 'Allowed port range', 'col_client_status': 'Status', 'col_streams': 'Streams',
     'ph_client_id': 'e.g. pc1 / branch-a', 'ph_client_tok_opt': 'Leave empty to generate', 'ph_allowed_ports': 'Default 1000-65535',
     'hint_relay_clients': 'Tokens are stored only as PBKDF2 hashes (never plaintext). Generated or reset tokens are shown once - save them in the client.',
@@ -855,6 +857,7 @@ const I18N = {
     'ph_client_wl': '逗号分隔，空=全放行', 'ph_client_bl': '逗号分隔，空=不拦截',
     'ph_visitor_wl': '逗号分隔，空=全放行', 'ph_visitor_bl': '逗号分隔，空=不拦截',
     'ph_trusted_proxies': '默认信任 127.0.0.1,::1',
+    'hint_relay_srv': '控制口和每个中继端口均受全局防火墙与本地/局域网/互联网模式控制；约 1-3 秒热生效。',
     'col_client_id': '客户端 ID', 'col_allowed_ports': '允许端口范围', 'col_client_status': '状态', 'col_streams': '活跃流',
     'ph_client_id': '例如 pc1 / branch-a', 'ph_client_tok_opt': '留空自动生成强随机 Token', 'ph_allowed_ports': '默认 1000-65535',
     'hint_relay_clients': 'Token 仅以 PBKDF2 哈希入库（零明文落盘）；自动生成或重置时仅展示一次，请妥善保存到客户端。',
