@@ -458,8 +458,13 @@ The web UI is self-contained: no CDN, no external fonts, no analytics, no third-
 Questions, bug reports and ideas are welcome in
 [GitHub Issues](https://github.com/FatFatYoung/PortFleet/issues).
 
+## Credits & Related Projects
+
+- **[PortPier](https://github.com/FatFatYoung/PortPier)** (MIT License, Copyright (c) 2026 FatFatYoung) — lightweight standalone TCP port-mapping client and relay server. PortFleet's built-in TCP port-mapping relay server, mapping client protocol, reconnect lifecycle, and visitor logging build upon the PortPier design and wire protocol. Full MIT copyright and license notice are included in `THIRD_PARTY_NOTICES.txt`.
+- **[LocalReverse](https://github.com/FatFatYoung/LocalReverse)** — companion tool for local reverse proxying and port sharing.
+
 ## License
 
 **Free for personal, non-commercial use.** Commercial use — any use by a company or organization, on business infrastructure, or in revenue-generating products and services — requires a **Commercial License**; contact the author via [GitHub Issues](https://github.com/FatFatYoung/PortFleet/issues).
 
-See [LICENSE](LICENSE) for the full terms. Bundled third-party components remain under their own licenses; their full texts are in `THIRD_PARTY_NOTICES.txt` in the installation directory.
+See [LICENSE](LICENSE) for the full terms. Bundled third-party components and derived open-source notices (including PortPier under the MIT License) remain under their own licenses; their full texts are in `THIRD_PARTY_NOTICES.txt` in the installation directory.
