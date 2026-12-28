@@ -1,11 +1,18 @@
 name: Release sync
+
 on:
   release:
-    types: [published, edited]
+    # Only sync after asset upload finishes (edited) or manual dispatch to avoid racing large EXE uploads
+    # and duplicate published+released events.
+    types: [edited]
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-sync
+  cancel-in-progress: false
 
 jobs:
   sync:
@@ -14,16 +21,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+          fetch-depth: 0
       - name: Sync latest.json + mirror package
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: python3 scripts/release_sync.py
+        run: python3 scripts/release_sync.py --wait-asset
       - name: Commit and push (plain, no force - old package commits stay for manual cleanup)
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/latest.json docs/PortFleet.exe
           if git diff --cached --quiet; then echo "no change"; exit 0; fi
           git commit -m "Sync mirror: ${RELEASE_TAG:-manual-dispatch}"
+          for i in 1 2 3; do
+            if git push origin main; then exit 0; fi
+            git pull --rebase origin main
+          done
           git push origin main
