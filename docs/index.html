@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PortFleet — Universal Gateway Authentication &amp; TCP Relay for Windows</title>
-<meta name="description" content="PortFleet: take over any set of local ports at the network layer, put one unified login gate in front of them, and bridge TCP ports with a built-in relay server and mapping client. Zero changes to the original services.">
+<title>PortFleet — Zero-Change Gateway Authentication &amp; TCP Port Relay for Windows</title>
+<meta name="description" content="PortFleet: zero-change network-layer gateway authentication, single-port rotating inline auth, and built-in TCP relay server &amp; client for Windows in a single EXE.">
 <link rel="icon" type="image/x-icon" href="favicon.ico">
 <style>
   :root {
@@ -159,13 +159,14 @@
 <div class="hero">
   <div class="wrap">
     <h1>PortFleet</h1>
-    <p class="sub">Universal gateway authentication and TCP relay for Windows — take over any set of local ports, put one unified login gate in front of them, and bridge TCP ports with a built-in relay server and mapping client.</p>
-    <p class="sub" style="font-size:15px">Network-layer capture · Inline rotating auth · TCP port mapping (server &amp; client) · Single EXE</p>
+    <p class="sub">Zero-change gateway authentication and TCP port relay for Windows — gate any local service at the network layer, sign in securely through a single open port, and bridge remote TCP/Web services straight behind the same login gate.</p>
+    <p class="sub" style="font-size:15px">Zero-Change Port Takeover · Single-Port Rotating Inline Auth · Built-In TCP Relay (Server &amp; Client) · Single EXE</p>
     <div class="badges">
       <span class="badge">🪟 Windows x64</span>
       <span class="badge">📦 Single EXE</span>
+      <span class="badge">🔌 Gateway + TCP Relay</span>
+      <span class="badge">🔐 Single-Port Inline Auth</span>
       <span class="badge">🆓 Free for personal use</span>
-      <span class="badge">🔒 Gate in front of everything</span>
       <span class="badge" id="badge-ver">Version <b id="v-text">…</b></span>
     </div>
     <div class="cta">
@@ -177,21 +178,33 @@
   </div>
 </div>
 
+<section id="highlights" class="alt" style="padding:56px 0">
+  <div class="wrap">
+    <h2>Why PortFleet</h2>
+    <p class="lead">Four capabilities that rarely appear together in a single, self-contained Windows binary.</p>
+    <div class="grid">
+      <div class="card"><div class="ic">🚪</div><h3>1. Zero-Change Network-Layer Takeover</h3><p>Put a unified login gate in front of existing HTTP and HTTPS services without moving ports, editing configs, or touching application code. Kernel-level interception ensures no visitor can bypass the gate.</p></div>
+      <div class="card"><div class="ic">🔁</div><h3>2. Single-Port Rotating Inline Auth</h3><p>Need sign-in on a strict firewall that only opens port 80 or 443? The internal auth service binds only to <code>127.0.0.1</code> and rotates both random port and high-entropy token every 30 minutes, proxied inline on your managed port with an IP-bound jump cookie. Direct or invalid URLs return a clean <code>404</code>.</p></div>
+      <div class="card"><div class="ic">🔌</div><h3>3. TCP Relay + Login Gate in One EXE</h3><p>Built-in relay server and mapping client bridge remote TCP/Web services across networks. Forward SSH, RDP, or databases transparently as raw TCP — or bridge remote internal web apps straight behind PortFleet's unified login gate, user ACLs, HTTPS certificates, and real visitor IP propagation.</p></div>
+      <div class="card"><div class="ic">🧭</div><h3>4. Per-Port Reach Control &amp; Isolated Audit Logs</h3><p>Control <code>Local</code> / <code>LAN</code> / <code>Internet</code> reachability independently for every managed port, relay control port, and mapped port alongside a network-layer global firewall. Takeover access logs, relay runtime logs, and relay visitor logs stay completely separate — and clearing the UI view never deletes local archives.</p></div>
+    </div>
+  </div>
+</section>
+
 <section id="features">
   <div class="wrap">
     <h2>Features</h2>
-    <p class="lead">One gate in front of everything you manage — the original services never even know it is there.</p>
+    <p class="lead">Everything you need to gate local services and bridge remote ports — configured from one bilingual web console, hot-reloaded without downtime.</p>
     <div class="grid">
       <div class="card"><div class="ic">🌐</div><h3>Network-Layer Takeover</h3><p>A Windows-native kernel driver meets every visitor before your services do. Users keep browsing the same address as always. Zero code changes, no "connect direct" bypass left open.</p></div>
-      <div class="card"><div class="ic">🔐</div><h3>Unified Authentication</h3><p>One login gates every port you manage &mdash; per-user access control, brute-force throttling, enterprise-grade credentials without the hassle.</p></div>
-      <div class="card"><div class="ic">🖥️</div><h3>Web Admin Console</h3><p>Ports, users and permissions in one console. Settings hot-reload instantly &mdash; no config files, no restarts, no downtime.</p></div>
-      <div class="card"><div class="ic">🔁</div><h3>Rotating Inline Auth Page</h3><p>The internal login service binds only to <code>127.0.0.1</code> and rotates both random port and random token every 30 minutes. Sign-in works inline on your managed port (e.g. port 80) even when no extra firewall ports are open; direct or invalid URLs return a clean 404.</p></div>
-      <div class="card"><div class="ic">🔌</div><h3>TCP Port Mapping (Server &amp; Client)</h3><p>Built-in relay server and mapping client over TCP/TLS with per-port Local/LAN/Internet reach control, optional Web sign-in gate bridging, Keep-Alive HTTP visitor logging, and real visitor IP injection.</p></div>
-      <div class="card"><div class="ic">🔒</div><h3>HTTPS — Three Certificate Modes</h3><p>Per-port HTTPS out of the box: self-signed, bring-your-own, or a local CA that signs automatically &mdash; browsers accept it from minute one.</p></div>
-      <div class="card"><div class="ic">📦</div><h3>Silent Installer</h3><p>One double-click and it is live: single <code>PortFleet.exe</code>, zero dependencies, auto-start on boot &mdash; ready in under a minute.</p></div>
-      <div class="card"><div class="ic">🛡️</div><h3>Firewall</h3><p>Blacklist the noisy ones or whitelist the trusted few &mdash; IP and network rules apply instantly, no restarts.</p></div>
-      <div class="card"><div class="ic">📜</div><h3>Access &amp; Audit Logging</h3><p>Every visit and every admin action is logged with real client IPs &mdash; LAN and public side by side, one file per day.</p></div>
-      <div class="card"><div class="ic">🎯</div><h3>Per-Port Access Policy</h3><p>Each port carries its own policy: sign-in on or off, takeover scope, allowed users &mdash; trust is granted port by port.</p></div>
+      <div class="card"><div class="ic">🔐</div><h3>Unified Authentication &amp; ACLs</h3><p>One SQLite account database gates every port with PBKDF2-SHA256 credentials, login rate limiting, per-user port ACLs, and one active session per account.</p></div>
+      <div class="card"><div class="ic">🔁</div><h3>Rotating Inline Auth Page</h3><p>Sign in on the managed port itself (such as port <code>80</code>) without opening extra firewall ports. The internal auth service binds only to <code>127.0.0.1</code>, rotates port + token every 30 minutes, and rejects direct or invalid URLs with a plain <code>404</code>.</p></div>
+      <div class="card"><div class="ic">🔌</div><h3>TCP Port Mapping (Server &amp; Client)</h3><p>Built-in relay server and mapping client over TCP/TLS with per-port Local/LAN/Internet reach control, raw TCP relay or Web sign-in gate bridging, reconnect protection (<code>BUSY</code>/<code>DENIED</code>), heartbeat diagnostics, and real visitor IP injection (HTTP / PROXY Protocol v2).</p></div>
+      <div class="card"><div class="ic">🧭</div><h3>Per-Port Reach Policy &amp; Global Firewall</h3><p>Set Local, LAN, or Internet mode per port and enforce global IPv4/IPv6 blacklist or whitelist rules silently at the network layer — hot-reloaded in seconds.</p></div>
+      <div class="card"><div class="ic">🖥️</div><h3>Bilingual Web Admin Console</h3><p>Manage takeover ports, relay server, mapping client, users, ACLs, and live traffic curves from one English / Simplified Chinese console with zero config edits or restarts.</p></div>
+      <div class="card"><div class="ic">🔒</div><h3>HTTPS — Three Certificate Modes</h3><p>Per-port HTTPS out of the box: self-signed, bring-your-own cert/key, or a local CA that signs automatically — WebSockets, uploads, and redirects pass through intact.</p></div>
+      <div class="card"><div class="ic">📜</div><h3>Isolated Daily Audit &amp; Visitor Logs</h3><p>Full dual-IP (LAN + public) JSONL audit log for takeover ports, plus separate daily archived runtime and Allowed/Blocked visitor logs for the relay server (capturing every HTTP request across Keep-Alive streams). Clearing the UI view never deletes local files.</p></div>
+      <div class="card"><div class="ic">📦</div><h3>Single-EXE Silent Installer</h3><p>Double-click <code>PortFleet.exe</code> and it is live in under a minute: zero external runtime dependencies, auto-start on logon, and dual-source SHA-256 verified auto-updates.</p></div>
     </div>
   </div>
 </section>
@@ -216,11 +229,12 @@
 <section id="quickstart">
   <div class="wrap">
     <h2>Quick Start</h2>
-    <p class="lead">Three steps — no command line required.</p>
+    <p class="lead">Up and running in four straightforward steps — no command line required.</p>
     <div class="steps">
       <div class="step"><div class="n">1</div><h3>Download &amp; Double-Click</h3><p>Run <code>PortFleet.exe</code> and accept the UAC prompt. It installs to <code>%SystemDrive%\PortFleet</code>, registers auto-start and starts the service immediately.</p></div>
-      <div class="step"><div class="n">2</div><h3>Sign In</h3><p>The admin console opens automatically (or visit it directly). Sign in with <code>admin</code> / <code>admin</code> and set a new password — forced on first login.</p><pre>http://127.0.0.1:28765</pre></div>
-      <div class="step"><div class="n">3</div><h3>Add Ports &amp; Users</h3><p>Add the ports you want to gate, create users, assign per-user port ACLs. External clients hitting any managed port now meet a login — before a single request reaches your services.</p></div>
+      <div class="step"><div class="n">2</div><h3>Sign In to Console</h3><p>The admin console opens automatically (or visit it directly). Sign in with <code>admin</code> / <code>admin</code> and set a new password — forced on first login.</p><pre>http://127.0.0.1:28765</pre></div>
+      <div class="step"><div class="n">3</div><h3>Gate Local Ports</h3><p>Add existing HTTP/HTTPS ports you want to protect, create users, and assign per-user port ACLs. Visitors meet an inline rotating login page before reaching your services.</p></div>
+      <div class="step"><div class="n">4</div><h3>Bridge Remote Services (TCP Relay)</h3><p>Enable <strong>Relay Server</strong> on the host (and add a client ID/token), then enable <strong>Mapping Client</strong> on the remote machine. Forward raw TCP or bridge remote web apps straight behind PortFleet's login gate.</p></div>
     </div>
     <table style="margin-top:28px">
       <tr><th>System Requirements</th><th>Details</th></tr>
@@ -238,8 +252,9 @@
     <p class="lead">A gate is only as good as its worst bypass. PortFleet removes the bypass paths instead of documenting them.</p>
     <div class="grid">
       <div class="card"><div class="ic">🚪</div><h3>No Bypass Path</h3><p>Interception happens below the application — clients hitting a managed port always meet the gate. Local access is gated too; only the gateway's own upstream connections use a reserved source-port range.</p></div>
-      <div class="card"><div class="ic">🔑</div><h3>Strong Credentials</h3><p>PBKDF2-SHA256 password storage, login rate limiting, forced password change on first login. Admin and user sessions are separate and independently expiring.</p></div>
-      <div class="card"><div class="ic">🍪</div><h3>Host-Scoped Sessions</h3><p>Session cookies are host-scoped with sliding renewal. Close all of a user's tabs and that session is cut immediately — re-verification required.</p></div>
+      <div class="card"><div class="ic">🔁</div><h3>Zero-Fingerprint Inline Auth</h3><p>The internal login service binds exclusively to <code>127.0.0.1</code> and rotates both port and random token every 30 minutes. Every login arrival is bound to a 5-minute HMAC-signed, IP-scoped <code>pf_jump</code> cookie — direct or invalid auth URLs return a plain <code>404</code>.</p></div>
+      <div class="card"><div class="ic">🛡️</div><h3>Network-Layer Reach &amp; Firewall</h3><p>Every managed port, relay control port, and mapped port enforces its own <code>Local</code> / <code>LAN</code> / <code>Internet</code> policy behind a global IPv4/IPv6 firewall (blacklist or whitelist) applied silently before authentication.</p></div>
+      <div class="card"><div class="ic">🍪</div><h3>Strong Credentials &amp; Single Session</h3><p>PBKDF2-SHA256 password and relay-token storage, login and control-port brute-force throttling, forced password change on first login, and host-scoped single-session cookies that disconnect immediately when all tabs close.</p></div>
     </div>
   </div>
 </section>

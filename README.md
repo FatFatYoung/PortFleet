@@ -1,14 +1,23 @@
 # PortFleet
 
-**Universal gateway authentication and TCP relay system for Windows — take over any set of local ports, put one unified login gate in front of them, and bridge TCP ports between local/LAN hosts with built-in relay server and mapping client.**
+**Zero-change gateway authentication and TCP port relay for Windows — gate any local service at the network layer, sign in securely through a single open port, and bridge remote TCP/Web services straight behind the same login gate.**
 
 🌐 **Website**: [fatfatyoung.github.io/PortFleet](https://fatfatyoung.github.io/PortFleet/) — features, quick start, download and changelog.
 
 > Downloads and release notes: [github.com/FatFatYoung/PortFleet/releases](https://github.com/FatFatYoung/PortFleet/releases). The auto-update feature reads this Releases feed; downloads try the website mirror first and fall back to this page.
 
-PortFleet sits in front of any number of local web services — any ports, HTTP and HTTPS mixed — and requires a successful login before a single request reaches them. The original sites need **zero changes and zero configuration**: they keep listening on their original ports, unmodified. PortFleet takes the traffic away at the network layer (a WinDivert driver), not by asking you to move your service behind a proxy port. There is no bypass path to close, because the program owns interception itself. Your users keep typing the same address as always — no proxy address, no client software, nothing to install on their side.
+PortFleet is a single-EXE Windows platform that combines **zero-change network-layer gateway authentication**, **single-port rotating inline auth**, and **built-in TCP port mapping (relay server & mapping client)** into one unified console.
 
-One account database, one admin console, one login gate for everything you manage. PortFleet is built for a specific combination: a Windows host, services that must not change, and users who must not change how they get there. Within the working range (low concurrency), latency is in the interactive-imperceptible range — the gateway covers latency-sensitive internal API calls, not just low-frequency admin dashboards.
+It sits in front of any number of local web services — any ports, HTTP and HTTPS mixed — and requires a successful login before a single request reaches them. The original sites need **zero changes and zero configuration**: they keep listening on their original ports, unmodified. PortFleet intercepts traffic at the network layer (a WinDivert driver), not by asking you to move services behind a proxy port — there is no bypass path to close, because interception belongs to the gateway itself. At the same time, PortFleet includes a built-in TCP relay server and mapping client so remote or NAT-hidden machines can forward raw TCP services (SSH, RDP, databases) or bridge internal HTTP/HTTPS web apps **directly behind the same unified login gate, per-user ACLs, HTTPS certificates, real visitor IP propagation, and isolated visitor logs**.
+
+## Core Strengths
+
+- **Zero-change network-layer takeover** — put one unified login gate in front of existing local HTTP/HTTPS ports without changing application code, ports, or client URLs, with no direct-connect bypass path left open.
+- **Single-port rotating inline auth** — works even when the external firewall or cloud security group only opens a single web port (such as port `80` or `443`). The internal login service binds exclusively to `127.0.0.1` and rotates both random port and high-entropy random token every 30 minutes; direct or invalid auth URLs return a plain, fingerprint-free `404`.
+- **TCP relay + login gate in one EXE** — built-in relay server and mapping client support both raw TCP passthrough and Web sign-in gate bridging, per-port `Local` / `LAN` / `Internet` reach control, reconnect protection (`BUSY` / `DENIED`), heartbeat diagnostics, and optional real visitor IP injection (HTTP headers or HAProxy PROXY Protocol v2).
+- **Per-port reach policy & isolated audit trail** — every takeover port, relay control port, and mapped port carries its own `Local` / `LAN` / `Internet` policy behind a global network-layer firewall. Takeover access logs (`logs\access-YYYY-MM-DD.log`), relay runtime logs (`logs\relay-server-YYYY-MM-DD.log`), and relay visitor logs (`logs\relay-visitors-YYYY-MM-DD.log`, with incremental HTTP/1.x Keep-Alive multi-request parsing) stay completely separate, and clearing the UI view never deletes local archived files.
+
+One account database, one admin console, one login gate for everything you manage — running comfortably on low-spec Windows hosts with zero external runtime dependencies.
 
 ## Features
 
