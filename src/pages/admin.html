@@ -140,6 +140,25 @@
   .dp-grid .dd.end { background:#1d4ed8; color:#fff; font-weight:bold; }
   .dp-foot { margin-top:10px; border-top:1px solid #e2e8f0; padding-top:8px; font-size:12px; color:#475569; display:flex; gap:16px; flex-wrap:wrap; }
   .dp-foot b { color:#1d4ed8; }
+  /* ---- 中继服务端暗色曲线图卡片（与端口映射暗夜主题一致） ---- */
+  .chartcard.dark { background:#0f172a; border:1px solid #283548; padding:14px 16px 10px; }
+  .chartcard.dark .pill { background:#1e293b; border-color:#334155; color:#94a3b8; }
+  .chartcard.dark .pill:hover { background:#273549; color:#e2e8f0; }
+  .chartcard.dark .pill.on { background:#0284c7; border-color:#38bdf8; color:#fff; }
+  .chartcard.dark .pill.on:hover { background:#0369a1; color:#fff; }
+  .chartcard.dark .dtrig { background:#1e293b; border-color:#334155; color:#cbd5e1; }
+  .chartcard.dark .dpop { background:#1e293b; border-color:#334155; color:#e2e8f0; }
+  .chartcard.dark .dp-nav { color:#e2e8f0; }
+  .chartcard.dark .dp-nav a { color:#94a3b8; }
+  .chartcard.dark .dp-nav a:hover { color:#38bdf8; }
+  .chartcard.dark .dp-grid .wd { color:#64748b; }
+  .chartcard.dark .dp-grid .dd:hover { background:#273549; }
+  .chartcard.dark .dp-grid .dd.dim { color:#475569; }
+  .chartcard.dark .dp-grid .dd.dim:hover { background:transparent; }
+  .chartcard.dark .dp-grid .dd.inr { background:#0c4a6e; color:#bae6fd; }
+  .chartcard.dark .dp-grid .dd.end { background:#0284c7; color:#fff; }
+  .chartcard.dark .dp-foot { border-top-color:#334155; color:#94a3b8; }
+  .chartcard.dark .dp-foot b { color:#38bdf8; }
   .foot { text-align:center; color:#475569; font-size:12px; padding:22px 0 26px; }
   .foot a { color:inherit; text-decoration:none; }
   .foot a:hover { text-decoration:underline; }
@@ -519,6 +538,75 @@
             </div>
             <div id="rs-vis-allowed-box" class="bottom-vis-box"></div>
             <div id="rs-vis-blocked-box" class="bottom-vis-box" style="display:none"></div>
+          </div>
+        </div>
+
+        <!-- 中继服务端日志下方：在线访客曲线图 + 访问量曲线图 -->
+        <div class="panel">
+          <h2 data-i18n="chart_uv">在线访客曲线图</h2>
+          <div class="chartcard dark">
+            <div class="charthead">
+              <span class="pill on" id="rs_uv-pr-today" onclick="dpPreset('rs_uv','today')" data-i18n="pr_today">今天</span>
+              <span class="pill" id="rs_uv-pr-yesterday" onclick="dpPreset('rs_uv','yesterday')" data-i18n="pr_yesterday">昨天</span>
+              <span class="pill" id="rs_uv-pr-7" onclick="dpPreset('rs_uv',7)" data-i18n="pr_7">近7日</span>
+              <span class="pill" id="rs_uv-pr-30" onclick="dpPreset('rs_uv',30)" data-i18n="pr_30">近30日</span>
+              <span class="pill" id="rs_uv-pr-90" onclick="dpPreset('rs_uv',90)" data-i18n="pr_90">近90日</span>
+              <span class="dtrig" id="rs_uv-trig" onclick="dpToggle('rs_uv')"><span id="rs_uv-range">-</span> &#128197;</span>
+            </div>
+            <div class="chart-wrap">
+              <div class="dpop" id="rs_uv-pop">
+                <div class="dp-months">
+                  <div>
+                    <div class="dp-nav"><a onclick="dpNav('rs_uv',-1)">&#8249;</a><span id="rs_uv-m1">-</span><span style="width:20px"></span></div>
+                    <div class="dp-grid" id="rs_uv-g1"></div>
+                  </div>
+                  <div>
+                    <div class="dp-nav"><span style="width:20px"></span><span id="rs_uv-m2">-</span><a onclick="dpNav('rs_uv',1)">&#8250;</a></div>
+                    <div class="dp-grid" id="rs_uv-g2"></div>
+                  </div>
+                </div>
+                <div class="dp-foot">
+                  <span data-i18n="dp_start">已选择开始日期</span>：<b id="rs_uv-s1">-</b>
+                  <span data-i18n="dp_end">已选择结束日期</span>：<b id="rs_uv-s2">-</b>
+                  <button style="margin-left:auto;padding:5px 14px" onclick="dpApply('rs_uv')" data-i18n="dp_apply">应用</button>
+                </div>
+              </div>
+              <div id="rs_uv-chart"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2 data-i18n="chart_hits">访问量曲线图</h2>
+          <div class="chartcard dark">
+            <div class="charthead">
+              <span class="pill on" id="rs_hits-pr-today" onclick="dpPreset('rs_hits','today')" data-i18n="pr_today">今天</span>
+              <span class="pill" id="rs_hits-pr-yesterday" onclick="dpPreset('rs_hits','yesterday')" data-i18n="pr_yesterday">昨天</span>
+              <span class="pill" id="rs_hits-pr-7" onclick="dpPreset('rs_hits',7)" data-i18n="pr_7">近7日</span>
+              <span class="pill" id="rs_hits-pr-30" onclick="dpPreset('rs_hits',30)" data-i18n="pr_30">近30日</span>
+              <span class="pill" id="rs_hits-pr-90" onclick="dpPreset('rs_hits',90)" data-i18n="pr_90">近90日</span>
+              <span class="dtrig" id="rs_hits-trig" onclick="dpToggle('rs_hits')"><span id="rs_hits-range">-</span> &#128197;</span>
+            </div>
+            <div class="chart-wrap">
+              <div class="dpop" id="rs_hits-pop">
+                <div class="dp-months">
+                  <div>
+                    <div class="dp-nav"><a onclick="dpNav('rs_hits',-1)">&#8249;</a><span id="rs_hits-m1">-</span><span style="width:20px"></span></div>
+                    <div class="dp-grid" id="rs_hits-g1"></div>
+                  </div>
+                  <div>
+                    <div class="dp-nav"><span style="width:20px"></span><span id="rs_hits-m2">-</span><a onclick="dpNav('rs_hits',1)">&#8250;</a></div>
+                    <div class="dp-grid" id="rs_hits-g2"></div>
+                  </div>
+                </div>
+                <div class="dp-foot">
+                  <span data-i18n="dp_start">已选择开始日期</span>：<b id="rs_hits-s1">-</b>
+                  <span data-i18n="dp_end">已选择结束日期</span>：<b id="rs_hits-s2">-</b>
+                  <button style="margin-left:auto;padding:5px 14px" onclick="dpApply('rs_hits')" data-i18n="dp_apply">应用</button>
+                </div>
+              </div>
+              <div id="rs_hits-chart"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -1055,6 +1143,9 @@ function showTab(name) {
   const mw = $('main-wrap');
   if (mw) mw.classList.toggle('wide', name === 'relay');
   window._tab = name;
+  if (name === 'relay' && _relaySub === 'server') {
+    ['rs_uv', 'rs_hits'].forEach(p => { if (DP[p]) drawChart(p); });
+  }
 }
 
 /* ===================== 日期选段 ===================== */
@@ -1062,7 +1153,8 @@ function iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padSta
 function iso2txt(s) { return s ? s.replace(/-/g, '/') : '-'; }
 function addDays(s, n) { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + n); return iso(d); }
 
-const DP = { uv: null, hits: null };
+const ALL_CHARTS = ['uv', 'hits', 'rs_uv', 'rs_hits'];
+const DP = { uv: null, hits: null, rs_uv: null, rs_hits: null };
 function dpInit(p) {
   const today = iso(new Date());
   DP[p] = { start: today, end: today, view: today.slice(0, 7) + '-01', preset: 'today', data: null, phase: 0 };
@@ -1090,7 +1182,7 @@ function dpToggle(p) {
   dpCloseAll();
   if (pop && !open) { pop.style.display = 'block'; dpRender(p); }
 }
-function dpCloseAll() { ['uv', 'hits'].forEach(p => { const el = $('' + p + '-pop'); if (el) el.style.display = 'none'; }); }
+function dpCloseAll() { ALL_CHARTS.forEach(p => { const el = $('' + p + '-pop'); if (el) el.style.display = 'none'; }); }
 function dpNav(p, dir) {
   const d = DP[p];
   const dt = new Date(d.view + 'T00:00:00');
@@ -1156,37 +1248,44 @@ function dpRender(p) {
 function drawChart(p) {
   const d = DP[p]; if (!d) return;
   const el = $(p + '-chart'); if (!el) return;
+  const isRelay = (p === 'rs_uv' || p === 'rs_hits');
   const days = (d.data && d.data.days) || [];
   const hourMode = !!(d.data && d.data.granularity === 'hour');
-  const vals = (d.data && (p === 'uv' ? d.data.uv : d.data.hits)) || [];
-  const W = 720, H = 262, L = 56, R = 16, T = 22, B = 36;
+  const isUv = (p === 'uv' || p === 'rs_uv');
+  const vals = (d.data && (isUv ? d.data.uv : d.data.hits)) || [];
+  const W = isRelay ? 1080 : 720, H = isRelay ? 270 : 262, L = 56, R = 18, T = 22, B = 36;
   const iw = W - L - R, ih = H - T - B;
   const n = days.length;
   const max = Math.max(1, ...vals);
   const ticks = 4;
+  const gridCol = isRelay ? '#283548' : '#e5e7eb';
+  const axisCol = isRelay ? '#94a3b8' : '#6b7280';
+  const valCol = isRelay ? '#e2e8f0' : '#334155';
+  const lineCol = isRelay ? '#38bdf8' : '#1d4ed8';
+  const emptyCol = isRelay ? '#64748b' : '#9ca3af';
   let g = '';
   for (let i = 0; i <= ticks; i++) {
     const v = Math.round(max * i / ticks), y = T + ih - ih * i / ticks;
-    g += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" stroke="#e5e7eb"/>';
-    g += '<text x="' + (L - 8) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="#6b7280">' + v + '</text>';
+    g += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" stroke="' + gridCol + '"/>';
+    g += '<text x="' + (L - 8) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="' + axisCol + '">' + v + '</text>';
   }
   if (!n) {
-    g += '<text x="' + (W / 2) + '" y="' + (H / 2) + '" text-anchor="middle" font-size="13" fill="#9ca3af">' + t('no_data') + '</text>';
+    g += '<text x="' + (W / 2) + '" y="' + (H / 2) + '" text-anchor="middle" font-size="13" fill="' + emptyCol + '">' + t('no_data') + '</text>';
     el.innerHTML = '<svg class="chart-svg" viewBox="0 0 ' + W + ' ' + H + '">' + g + '</svg>';
     return;
   }
   const X = i => n === 1 ? L + iw / 2 : L + iw * i / (n - 1);
   const Y = v => T + ih - ih * (v / max);
   const pts = vals.map((v, i) => X(i) + ',' + Y(v)).join(' ');
-  g += '<polyline points="' + pts + '" fill="none" stroke="#1d4ed8" stroke-width="2.2"/>';
+  g += '<polyline points="' + pts + '" fill="none" stroke="' + lineCol + '" stroke-width="2.2"/>';
   const showLab = n <= 31;
-  const step = Math.max(1, Math.ceil(n / 12));
+  const step = Math.max(1, Math.ceil(n / (isRelay ? 16 : 12)));
   vals.forEach((v, i) => {
-    g += '<circle cx="' + X(i) + '" cy="' + Y(v) + '" r="3.2" fill="#1d4ed8"/>';
-    if (showLab && (!hourMode || i % 2 === 0 || i === n - 1)) g += '<text x="' + X(i) + '" y="' + (Y(v) - 9) + '" text-anchor="middle" font-size="10" fill="#334155">' + v + '</text>';
+    g += '<circle cx="' + X(i) + '" cy="' + Y(v) + '" r="3.2" fill="' + lineCol + '"/>';
+    if (showLab && (!hourMode || i % 2 === 0 || i === n - 1)) g += '<text x="' + X(i) + '" y="' + (Y(v) - 9) + '" text-anchor="middle" font-size="10" fill="' + valCol + '">' + v + '</text>';
     if (i % step === 0 || i === n - 1) {
       const lb = hourMode ? (days[i] || '') : (days[i] || '').slice(5).replace('-', '/');
-      g += '<text x="' + X(i) + '" y="' + (T + ih + 18) + '" text-anchor="middle" font-size="10.5" fill="#6b7280">' + lb + '</text>';
+      g += '<text x="' + X(i) + '" y="' + (T + ih + 18) + '" text-anchor="middle" font-size="10.5" fill="' + axisCol + '">' + lb + '</text>';
     }
   });
   el.innerHTML = '<svg class="chart-svg" viewBox="0 0 ' + W + ' ' + H + '">' + g + '</svg>';
@@ -1194,8 +1293,9 @@ function drawChart(p) {
 
 async function loadTraffic(p) {
   const d = DP[p]; if (!d) return;
+  const ep = (p === 'rs_uv' || p === 'rs_hits') ? '/api/admin/relay-traffic' : '/api/admin/traffic';
   let r;
-  try { r = await api('/api/admin/traffic?start=' + d.start + '&end=' + d.end); }
+  try { r = await api(ep + '?start=' + encodeURIComponent(d.start) + '&end=' + encodeURIComponent(d.end)); }
   catch (e) { return; }
   if (r && r.ok && Array.isArray(r.days)) d.data = r;
   drawChart(p);
@@ -1493,8 +1593,8 @@ async function loadAll() {
   renderAcl();
   renderRelayViews(s);
   tickCountdown();
-  // 曲线图：初始化日期选段并拉数
-  ['uv', 'hits'].forEach(p => {
+  // 曲线图：初始化日期选段并拉数（状态页 + 中继服务端）
+  ALL_CHARTS.forEach(p => {
     if (!DP[p]) dpInit(p);
     dpSyncPills(p);
     const r = $('' + p + '-range'); if (r) r.textContent = dpText(p);
@@ -1844,6 +1944,9 @@ function showRelaySub(sub) {
   $('subview-client').style.display = _relaySub === 'client' ? '' : 'none';
   $('subtab-server').className = _relaySub === 'server' ? 'on' : '';
   $('subtab-client').className = _relaySub === 'client' ? 'on' : '';
+  if (_relaySub === 'server') {
+    ['rs_uv', 'rs_hits'].forEach(p => { if (DP[p]) drawChart(p); });
+  }
 }
 
 function showRsTab(tab) {
@@ -2393,6 +2496,8 @@ setInterval(() => {
     if (_relaySub === 'server') {
       if (_rsSrvLogTab === 'runtime' && _rsLogDate === todayStr()) loadRelayLogs('server');
       if (_rsSrvLogTab === 'visitors' && _rsVisDate === todayStr()) loadRelayVisitors(false);
+      const td = todayStr();
+      ['rs_uv', 'rs_hits'].forEach(p => { if (DP[p] && DP[p].end >= td) loadTraffic(p); });
     }
     if (_relaySub === 'client' && _rmLogDate === todayStr()) loadRelayLogs('client');
   }
