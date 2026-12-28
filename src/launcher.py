@@ -19,7 +19,7 @@ STOP_FILE = os.path.join(APP_DIR, 'portfleet.stop')
 CONFIG_PATH = os.path.join(SRC_DIR, 'config.json')
 PY = sys.executable
 TASK_NAME = 'PortFleet'
-VERSION = '2.0.0.0'
+VERSION = '2.0.0.1'
 COMPONENTS = {
     'admin': 'admin',
     'auth': 'authsvc',

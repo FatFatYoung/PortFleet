@@ -14,7 +14,7 @@ CONFIG_PATH = os.path.join(BASE_DIR, 'config.json')
 DB_PATH = os.path.join(BASE_DIR, 'gateway.db')
 PAGES_DIR = os.path.join(BASE_DIR, 'pages')
 AUTH_STATE_PATH = os.path.join(BASE_DIR, 'auth_state.json')
-VERSION = '2.0.0.0'
+VERSION = '2.0.0.1'
 
 _AUTH_PREFIX_RE = re.compile(r'^/[A-Za-z0-9_-]{16,128}/\d{1,5}$')
 

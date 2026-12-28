@@ -366,7 +366,13 @@ The web UI is self-contained: no CDN, no external fonts, no analytics, no third-
 
 ## Changelog
 
-**2.0.0.0 (Latest)**
+**2.0.0.1 (Latest)**
+
+**Fixes**
+
+- Relay Server **Online Clients** table now populates connected relay clients properly instead of always showing an empty list (`/api/admin/state` now includes `relay_server_status.online_clients` and aligns live counters with heartbeat status).
+
+**2.0.0.0**
 
 **New features**
 

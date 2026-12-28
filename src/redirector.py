@@ -444,7 +444,7 @@ def cleaner():
 
 
 def run_redirector():
-    _log('PortFleet interception layer started v2.0.0.0')
+    _log('PortFleet interception layer started v2.0.0.1')
     threading.Thread(target=cleaner, daemon=True).start()
     current_sig = None
     win_in = win_out = None

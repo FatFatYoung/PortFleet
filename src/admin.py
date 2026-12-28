@@ -22,7 +22,7 @@ ADMIN_STATE_PATH = os.path.join(BASE_DIR, 'admin_port_state.json')
 RELAY_SERVER_STATUS_PATH = os.path.join(BASE_DIR, 'relay_server_status.json')
 RELAY_CLIENT_STATUS_PATH = os.path.join(BASE_DIR, 'relay_client_status.json')
 RELAY_CMD_PATH = os.path.join(BASE_DIR, 'relay_cmd.json')
-VERSION = '2.0.0.0'
+VERSION = '2.0.0.1'
 
 DEFAULT_RELAY_SERVER = {
     'enabled': False,
@@ -1060,10 +1060,11 @@ def admin_state():
                        'alive': rs_hb,
                        'running': bool(rs_st.get('running') and rs_hb),
                        'error': rs_st.get('error', ''),
-                       'online_count': len(rs_st.get('online_clients') or []),
-                       'total_streams': int(rs_st.get('total_streams') or 0),
-                       'total_rx': int(rs_st.get('total_rx') or 0),
-                       'total_tx': int(rs_st.get('total_tx') or 0),
+                       'online_count': len(rs_st.get('online_clients') or []) if rs_hb else 0,
+                       'online_clients': (rs_st.get('online_clients') or []) if rs_hb else [],
+                       'total_streams': int(rs_st.get('total_streams') or 0) if rs_hb else 0,
+                       'total_rx': int(rs_st.get('total_rx') or 0) if rs_hb else 0,
+                       'total_tx': int(rs_st.get('total_tx') or 0) if rs_hb else 0,
                        'logs': rs_st.get('logs') or [],
                    },
                    relay_clients=relay_clients,
