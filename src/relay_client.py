@@ -959,10 +959,14 @@ class RelayClientEngine:
                     rc.HttpRequestStreamParser(peer_ip=visitor_ip, trusted_proxies='', trusted=False)
                     if (inject_mode == 'http' and bool(visitor_ip)) else None
                 )
-                plain_first_checked = False
+                none_http_parser = (
+                    rc.HttpRequestStreamParser(peer_ip=visitor_ip or 'unknown', trusted_proxies='', trusted=False)
+                    if (inject_mode == 'none') else None
+                )
+                none_first_chunk = True
 
                 async def forward_to_local():
-                    nonlocal http_first_pending, plain_first_checked
+                    nonlocal http_first_pending, none_first_chunk
                     try:
                         while True:
                             chunk = await queue.get()
@@ -988,14 +992,42 @@ class RelayClientEngine:
                                         path=ent.get('path', ''),
                                     )
                             else:
-                                if not plain_first_checked:
-                                    plain_first_checked = True
-                                    if visitor_ip:
-                                        hm, hh, hp = rc.parse_http_request_info(chunk)
-                                        if hm:
-                                            _log_http_entry({'method': hm, 'host': hh, 'path': hp}, visitor_str)
-                                local_writer.write(chunk)
-                                await local_writer.drain()
+                                if none_http_parser is not None:
+                                    entries = none_http_parser.feed(chunk)
+                                    local_writer.write(chunk)
+                                    await local_writer.drain()
+                                    if entries:
+                                        for ent in entries:
+                                            _log_http_entry(ent, ent.get('client_ip') or visitor_str)
+                                            self._record_client_visitor(
+                                                ip=visitor_ip or 'unknown',
+                                                port=visitor_port,
+                                                public_port=remote_pub_port,
+                                                target=target_str,
+                                                inject_mode='none',
+                                                method=ent.get('method', ''),
+                                                host=ent.get('host', ''),
+                                                path=ent.get('path', ''),
+                                            )
+                                    elif none_first_chunk and not (none_http_parser.enabled and none_http_parser._buf):
+                                        # Non-HTTP TCP connection (SSH/RDP/MySQL/etc.): count once on open
+                                        self._record_client_visitor(
+                                            ip=visitor_ip or 'unknown',
+                                            port=visitor_port,
+                                            public_port=remote_pub_port,
+                                            target=target_str,
+                                            inject_mode='none',
+                                        )
+                                    none_first_chunk = False
+                                else:
+                                    if none_first_chunk:
+                                        none_first_chunk = False
+                                        if visitor_ip:
+                                            hm, hh, hp = rc.parse_http_request_info(chunk)
+                                            if hm:
+                                                _log_http_entry({'method': hm, 'host': hh, 'path': hp}, visitor_str)
+                                    local_writer.write(chunk)
+                                    await local_writer.drain()
                     except asyncio.CancelledError:
                         pass
                     except Exception as e:

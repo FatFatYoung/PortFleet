@@ -744,7 +744,7 @@
 
         <div class="panel">
           <h2 data-i18n="chart_hits">访问量曲线图</h2>
-          <div class="muted" style="margin:0 0 8px" data-i18n="hint_rm_chart_only_injected">仅统计已启用「访客 IP 注入」（HTTP 头 / PROXY Protocol v2）的映射规则。</div>
+          <div class="muted" style="margin:0 0 8px" data-i18n="hint_rm_chart_all_rules">统计全部映射规则的访问量（含未启用访客 IP 注入的规则）。</div>
           <div class="chartcard dark">
             <div class="charthead">
               <span class="pill on" id="rm_hits-pr-today" onclick="dpPreset('rm_hits','today')" data-i18n="pr_today">今天</span>
@@ -969,6 +969,7 @@ const I18N = {
     'rm_enable': 'Auto-connect', 'ph_rm_host': 'IP or domain', 'ph_rm_port': '8024', 'ph_rm_id': 'Must match server', 'ph_rm_token': 'Leave empty to keep current',
     'rm_tls_insecure': 'Skip cert verify', 'ph_rm_ca': 'Optional (PEM)', 'rm_reconnect': 'Reconnect now', 'rm_logs_title': 'Connection Log',
     'hint_rm_chart_only_injected': 'Counts only mapping rules with Visitor IP Injection enabled (HTTP headers / PROXY Protocol v2).',
+    'hint_rm_chart_all_rules': 'Counts traffic across all mapping rules (including rules without Visitor IP Injection).',
     'ph_rm_r_pub': 'Remote port', 'ph_rm_r_host': 'Target host', 'ph_rm_r_port': 'Target port',
     'inj_none': 'None', 'inj_http': 'HTTP headers (X-Real-Ip/XFF)', 'inj_proxy_v2': 'PROXY Protocol v2',
     'rs_running_info': 'Running', 'rm_status_info': 'State: {s} · Peer: {p} · Streams: {n}{e}',
@@ -1080,6 +1081,7 @@ const I18N = {
     'rm_enable': '自动连接', 'ph_rm_host': 'IP 或域名', 'ph_rm_port': '8024', 'ph_rm_id': '与服务端一致', 'ph_rm_token': '留空保持原值',
     'rm_tls_insecure': '跳过证书校验', 'ph_rm_ca': '可选 (PEM)', 'rm_reconnect': '立即重连', 'rm_logs_title': '连接日志',
     'hint_rm_chart_only_injected': '仅统计已启用「访客 IP 注入」（HTTP 头 / PROXY Protocol v2）的映射规则。',
+    'hint_rm_chart_all_rules': '统计全部映射规则的访问量（含未启用访客 IP 注入的规则）。',
     'ph_rm_r_pub': '远端端口', 'ph_rm_r_host': '目标主机', 'ph_rm_r_port': '目标端口',
     'inj_none': '不注入', 'inj_http': 'HTTP 头 (X-Real-Ip/XFF)', 'inj_proxy_v2': 'PROXY Protocol v2',
     'rs_running_info': '运行中', 'rm_status_info': '状态：{s} · 对端：{p} · 活跃流：{n}{e}',

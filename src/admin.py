@@ -1250,9 +1250,11 @@ def admin_relay_traffic():
 
 @app.route('/api/admin/relay-client-traffic', methods=['GET'])
 def admin_relay_client_traffic():
-    """映射客户端曲线图数据：聚合 logs/relay-client-visitors-*.log 中已启用访客 IP 注入的放行记录。
-    口径与中继服务端一致：在线访客=去重访客 IP 数（UV），访问量=放行记录数（Hits）；
-    仅统计 inject_mode 为 'http' 或 'proxy_v2' 的规则，单日按 24 小时桶下钻，多日按天聚合。"""
+    """映射客户端曲线图数据：聚合 logs/relay-client-visitors-*.log 的放行访问记录。
+    口径：
+      - 访问量（Hits）：统计全部映射规则的访问量（含不注入、HTTP 头、PROXY Protocol v2）；
+      - 在线访客（UV）：仅统计已启用「访客 IP 注入」（inject_mode 为 'http' 或 'proxy_v2'）的去重访客 IP 数；
+    单日按 24 小时桶下钻，多日按天聚合。"""
     user = require_admin()
     if not user:
         return jsonify(ok=False, error='unauthorized'), 401
@@ -1276,10 +1278,12 @@ def admin_relay_client_traffic():
             pass
         return None
 
-    def _countable(row):
+    def _allowed_row(row):
+        return isinstance(row, dict) and row.get('action') == 'allow'
+
+    def _uv_row(row):
         return (
-            isinstance(row, dict)
-            and row.get('action') == 'allow'
+            _allowed_row(row)
             and str(row.get('inject_mode') or '').strip().lower() in ('http', 'proxy_v2')
         )
 
@@ -1297,15 +1301,16 @@ def admin_relay_client_traffic():
                         row = json.loads(line)
                     except Exception:
                         continue
-                    if not _countable(row):
+                    if not _allowed_row(row):
                         continue
                     hh = _parse_hour(str(row.get('ts') or ''))
                     if hh is None:
                         continue
                     hits[hh] += 1
-                    ip = str(row.get('ip') or '').strip()
-                    if ip:
-                        uvs[hh].add(ip)
+                    if _uv_row(row):
+                        ip = str(row.get('ip') or '').strip()
+                        if ip:
+                            uvs[hh].add(ip)
         except OSError:
             pass
         return jsonify(ok=True, granularity='hour',
@@ -1328,12 +1333,13 @@ def admin_relay_client_traffic():
                         row = json.loads(line)
                     except Exception:
                         continue
-                    if not _countable(row):
+                    if not _allowed_row(row):
                         continue
                     n += 1
-                    ip = str(row.get('ip') or '').strip()
-                    if ip:
-                        ips.add(ip)
+                    if _uv_row(row):
+                        ip = str(row.get('ip') or '').strip()
+                        if ip:
+                            ips.add(ip)
         except OSError:
             pass
         hits.append(n)
