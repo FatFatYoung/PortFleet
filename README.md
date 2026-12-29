@@ -67,6 +67,8 @@ One account database, one admin console, one login gate for everything you manag
 - **Full access & audit logging** — one JSONL trail records every request and login with the complete IP chain (LAN and public), plus who did what in the admin console (see **Access & audit log**)
 - Admin console has its own account, its own session lifetime and its own password
 
+![PortFleet Ports Console — Takeover Ports, Auth Rotation, Per-User Port ACLs, and Console Reach](docs/images/console-ports.png)
+
 ### Web admin console
 
 - Fixed configurable port, default **`28765`** — `admin_port` changes take effect immediately (hot reload) and roll back automatically if the new port is busy
