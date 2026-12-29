@@ -254,7 +254,7 @@ def main():
          '--windows-icon', os.path.join(BASE, 'installer', 'icon.ico'),
          '--windows-title', 'PortFleet',
          '--windows-publisher', 'https://github.com/FatFatYoung',
-         '--windows-version', '2.0.0.1',
+         '--windows-version', '2.0.0.2',
          '--windows-description', 'PortFleet Gateway',
          '--windows-copyright', 'Copyright (c) 2026 FatFatYoung',
          '--outfile', os.path.join(DIST, 'gateway.exe')])

@@ -21,7 +21,7 @@ def main():
     os.environ['PF_APP_DIR'] = tmp
     try:
         cfg = {
-            'version': '2.0.0.1',
+            'version': '2.0.0.2',
             'admin_mode': 'local',
             'admin_port': 28765,
             'session_hours': 4,

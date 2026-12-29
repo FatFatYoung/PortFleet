@@ -56,7 +56,7 @@ MESSAGES = {
         'log_client_disabled': '映射客户端已停用',
         'log_missing_cfg': '请先填写服务端地址、端口、客户端ID和Token',
         # Server logs
-        'srv_started': '中继服务端已启动 v2.0.0.1（控制端口 {port}）',
+        'srv_started': '中继服务端已启动 v2.0.0.2（控制端口 {port}）',
         'srv_control_open': '控制端口 {port} 已开启（模式: {reach}）',
         'srv_stopped': '服务器已停止，端口已释放',
         'srv_error': '服务器异常: {error}',
@@ -141,7 +141,7 @@ MESSAGES = {
         'log_client_disabled': 'Mapping client disabled',
         'log_missing_cfg': 'Please fill server host, port, client ID and token first',
         # Server logs
-        'srv_started': 'Relay server started v2.0.0.1 (control port {port})',
+        'srv_started': 'Relay server started v2.0.0.2 (control port {port})',
         'srv_control_open': 'Control port {port} opened (reach_mode={reach})',
         'srv_stopped': 'Server stopped, ports released',
         'srv_error': 'Server error: {error}',

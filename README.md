@@ -373,7 +373,13 @@ The web UI is self-contained: no CDN, no external fonts, no analytics, no third-
 
 ## Changelog
 
-**2.0.0.1 (Latest)**
+**2.0.0.2 (Latest)**
+
+**Fixes**
+
+- Auto-update no longer displays a false "New version available" banner when the running version is already up to date or newer than a stale `available` state left in `update_state.json` after a manual/reinstall upgrade (`_heal_stale`, `snapshot`, `check_update`, and admin UI version guard now clear and suppress obsolete `available` states).
+
+**2.0.0.1**
 
 **New features**
 

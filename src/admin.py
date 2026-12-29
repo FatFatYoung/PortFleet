@@ -22,7 +22,7 @@ ADMIN_STATE_PATH = os.path.join(BASE_DIR, 'admin_port_state.json')
 RELAY_SERVER_STATUS_PATH = os.path.join(BASE_DIR, 'relay_server_status.json')
 RELAY_CLIENT_STATUS_PATH = os.path.join(BASE_DIR, 'relay_client_status.json')
 RELAY_CMD_PATH = os.path.join(BASE_DIR, 'relay_cmd.json')
-VERSION = '2.0.0.1'
+VERSION = '2.0.0.2'
 
 DEFAULT_RELAY_SERVER = {
     'enabled': False,

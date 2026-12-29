@@ -23,7 +23,7 @@ BASE_DIR = APP_DIR   # 兼容旧引用
 CONFIG_PATH = os.path.join(SRC_DIR, 'config.json')
 STATE_PATH = os.path.join(SRC_DIR, 'update_state.json')   # 跳过版本 + 升级进度/结果（跨进程、跨重启）
 WORK_DIR = os.path.join(os.environ.get('TEMP') or APP_DIR, 'pf_update')   # 升级工作区（装机目录外）
-VERSION = '2.0.0.1'
+VERSION = '2.0.0.2'
 DEFAULT_REPO = 'FatFatYoung/PortFleet'   # 默认检查仓库（修复：config 没配 update_repo 时短路"未配置"，检查更新永远假报"已是最新"）
 MIRROR_BASE = 'https://fatfatyoung.github.io/PortFleet/'   # 官网镜像兜底（2026-12-13 重申：GitHub 优先、镜像兜底）
 CHECK_CACHE = {'ts': 0, 'result': None}
@@ -168,6 +168,15 @@ def _heal_stale():
                 u['error'] = ''
             st['upd'] = u
             changed = True
+    if u.get('state') in ('available', 'ready'):
+        avail_latest = u.get('latest') or ''
+        if _is_obsolete_target(avail_latest):
+            u['state'] = 'idle'
+            u['latest'] = ''
+            u['notes'] = ''
+            u['error'] = ''
+            st['upd'] = u
+            changed = True
     if u.get('state') in ('downloading', 'installing'):
         latest = u.get('latest') or st.get('to') or ''
         if _is_obsolete_target(latest):
@@ -204,20 +213,27 @@ def snapshot():
     _heal_stale()
     st = load_state()
     u = st.get('upd') if isinstance(st.get('upd'), dict) else {}
+    u_state = u.get('state', 'idle')
+    u_latest = u.get('latest', '')
+    u_notes = u.get('notes', '')
+    if u_state in ('available', 'ready') and _is_obsolete_target(u_latest):
+        u_state = 'idle'
+        u_latest = ''
+        u_notes = ''
     last_res = st.get('result', '')
     last_err = st.get('error', '')
     if st.get('dismissed_error') and last_err == st.get('dismissed_error'):
         last_res = ''
         last_err = ''
-    if last_res == 'failed' and _is_obsolete_target(st.get('to') or u.get('latest') or ''):
+    if last_res == 'failed' and _is_obsolete_target(st.get('to') or u_latest or ''):
         last_res = ''
         last_err = ''
     return {
-        'state': u.get('state', 'idle'),
-        'latest': u.get('latest', ''),
-        'notes': u.get('notes', ''),
-        'assetName': u.get('assetName', ''),
-        'assetSize': u.get('assetSize', 0),
+        'state': u_state,
+        'latest': u_latest,
+        'notes': u_notes,
+        'assetName': u.get('assetName', '') if u_state != 'idle' else '',
+        'assetSize': u.get('assetSize', 0) if u_state != 'idle' else 0,
         'dlBytes': u.get('dlBytes', 0),
         'current': VERSION,
         'skipped': [str(x) for x in (st.get('skipped') or [])],
@@ -326,13 +342,17 @@ def check_update(manual=False, force=False):
                      assetUrl=res['asset_url'], mirrorUrl=res['mirror_url'],
                      digest=digest, error='', checkedAt=now)
         else:
-            _upd_set(state='idle', checkedAt=now)
+            _upd_set(state='idle', latest='', notes='', assetName='', assetSize=0,
+                     assetUrl='', mirrorUrl='', digest='', error='', checkedAt=now)
     except Exception as e:
         res = {'has_update': False, 'version': '', 'body': '', 'asset_name': '',
                'asset_url': '', 'mirror_url': '', 'digest': '',
                'error': T('检查更新失败，请稍后重试', 'Update check failed, please try again later') if manual else ''}
-        if _upd().get('state') != 'available':
-            _upd_set(state='idle', checkedAt=now)
+        cur_u = _upd()
+        keep_avail = (cur_u.get('state') == 'available' and not _is_obsolete_target(cur_u.get('latest') or ''))
+        if not keep_avail:
+            _upd_set(state='idle', latest='' if _is_obsolete_target(cur_u.get('latest') or '') else cur_u.get('latest', ''),
+                     error='', checkedAt=now)
     CHECK_CACHE['ts'] = now
     CHECK_CACHE['result'] = res
     return res

@@ -1046,7 +1046,6 @@ const I18N = {
     'toast_login_fail': 'Sign-in failed', 'toast_moved': 'Admin port moved, redirecting...',
     'checking': 'Checking for updates...', 'check_failed': 'Update check failed, please try again later',
     'up_to_date': 'You are on the latest version',
-    'upd_found': 'New version available', 'upd_now': 'Update now', 'upd_later': 'Later',
     'upd_found': 'New version {v} available (current {c})', 'upd_view': 'View update',
     'upd_skip': 'Skip this version', 'upd_later': 'Later', 'upd_go': 'Download & install',
     'upd_title': 'Release notes',
@@ -1160,7 +1159,6 @@ const I18N = {
     'toast_login_fail': '登录失败', 'toast_moved': '管理端口已迁移，正在跳转…',
     'checking': '正在检查更新…', 'check_failed': '检查更新失败，请稍后重试',
     'up_to_date': '当前已是最新版本',
-    'upd_found': '发现新版本', 'upd_now': '立即更新', 'upd_later': '稍后',
     'upd_found': '发现新版本 {v}（当前 {c}）', 'upd_view': '查看更新',
     'upd_skip': '跳过此版本', 'upd_later': '稍后', 'upd_go': '下载并安装',
     'upd_title': '更新说明', 'upd_note_auto': '更新将自动下载并安装，安装期间服务会短暂重启',
@@ -1459,9 +1457,23 @@ function updEls() {
   d.querySelector('#upd-later').onclick = function () { UPD.dlg.style.display = 'none'; };
   d.querySelector('#upd-go').onclick = function () { updGo(); };
 }
+function verGt(a, b) {
+  const pa = String(a || '').trim().replace(/^[vV]/, '').split('.').map(x => parseInt(x, 10) || 0);
+  const pb = String(b || '').trim().replace(/^[vV]/, '').split('.').map(x => parseInt(x, 10) || 0);
+  for (let i = 0; i < 4; i++) {
+    const va = pa[i] || 0, vb = pb[i] || 0;
+    if (va > vb) return true;
+    if (va < vb) return false;
+  }
+  return false;
+}
 function updOpenDlg() {
   updEls();
   var s = UPD.snap; if (!s) return;
+  if (s.state === 'available' && !verGt(s.latest, s.current)) {
+    if (UPD.dlg) UPD.dlg.style.display = 'none';
+    return;
+  }
   var d = UPD.dlg;
   d.querySelector('#upd-title').textContent = t('upd_title') + ' v' + s.latest + '（v' + s.current + '）';
   d.querySelector('#upd-notes').textContent = s.notes || '';
@@ -1556,9 +1568,10 @@ function updRender() {
   updEls();
   var s = UPD.snap, b = UPD.banner;
   if (!s) return;
+  var isNewerAvail = (s.state === 'available' && verGt(s.latest, s.current));
   var vd = document.getElementById('ver-dot');   // 既定 logo-ver-dot 用 .on 类，这里等价 display 切换
-  if (vd) vd.style.display = (s.state === 'available') ? 'inline-block' : 'none';
-  if (s.state === 'available') {
+  if (vd) vd.style.display = isNewerAvail ? 'inline-block' : 'none';
+  if (isNewerAvail) {
     b.style.display = 'flex';
     b.innerHTML = '<span>' + t('upd_found', {v: 'v' + s.latest, c: 'v' + s.current}) + '</span>' +
       '<button id="upd-open" style="padding:2px 10px">' + t('upd_view') + '</button>' +

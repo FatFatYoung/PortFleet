@@ -19,7 +19,7 @@ def main():
     os.environ['PF_APP_DIR'] = tmp
     try:
         cfg = {
-            'version': '2.0.0.1',
+            'version': '2.0.0.2',
             'admin_mode': 'local',
             'admin_port': 28765,
             'session_hours': 4,
@@ -94,7 +94,7 @@ def main():
         r_state = client.get('/api/admin/state')
         assert r_state.status_code == 200
         data = r_state.get_json()
-        assert data['version'] == '2.0.0.1', data['version']
+        assert data['version'] == '2.0.0.2', data['version']
         rs = data['relay_server_status']
         assert rs['alive'] is True and rs['running'] is True, rs
         assert rs['online_count'] == 1, rs
@@ -109,7 +109,7 @@ def main():
             and len(oc['rules']) == 1
         ), oc
         assert rs['total_streams'] == 184, rs
-        print('PASS Case 1: live heartbeat -> online_count=1 & online_clients populated & version=2.0.0.1')
+        print('PASS Case 1: live heartbeat -> online_count=1 & online_clients populated & version=2.0.0.2')
 
         # Case 2: stale heartbeat -> online_count=0 & online_clients=[]
         status_stale = dict(status_live, ts=time.time() - 60)
