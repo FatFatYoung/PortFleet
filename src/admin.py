@@ -1247,6 +1247,100 @@ def admin_relay_traffic():
         d += datetime.timedelta(days=1)
     return jsonify(ok=True, granularity='day', days=days, hits=hits, uv=uv)
 
+
+@app.route('/api/admin/relay-client-traffic', methods=['GET'])
+def admin_relay_client_traffic():
+    """映射客户端曲线图数据：聚合 logs/relay-client-visitors-*.log 中已启用访客 IP 注入的放行记录。
+    口径与中继服务端一致：在线访客=去重访客 IP 数（UV），访问量=放行记录数（Hits）；
+    仅统计 inject_mode 为 'http' 或 'proxy_v2' 的规则，单日按 24 小时桶下钻，多日按天聚合。"""
+    user = require_admin()
+    if not user:
+        return jsonify(ok=False, error='unauthorized'), 401
+    try:
+        start = datetime.date.fromisoformat(request.args.get('start', ''))
+        end = datetime.date.fromisoformat(request.args.get('end', ''))
+    except Exception:
+        return jsonify(ok=False, error=T('日期格式错误', 'Invalid date range')), 400
+    if start > end:
+        start, end = end, start
+    if (end - start).days > 180:
+        start = end - datetime.timedelta(days=180)
+
+    def _parse_hour(ts_str):
+        try:
+            if len(ts_str) >= 13 and ts_str[10] in (' ', 'T'):
+                hh = int(ts_str[11:13])
+                if 0 <= hh < 24:
+                    return hh
+        except Exception:
+            pass
+        return None
+
+    def _countable(row):
+        return (
+            isinstance(row, dict)
+            and row.get('action') == 'allow'
+            and str(row.get('inject_mode') or '').strip().lower() in ('http', 'proxy_v2')
+        )
+
+    if start == end:
+        hits = [0] * 24
+        uvs = [set() for _ in range(24)]
+        try:
+            with open(_rc.relay_client_visitor_log_path(start.isoformat()),
+                      'r', encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        row = json.loads(line)
+                    except Exception:
+                        continue
+                    if not _countable(row):
+                        continue
+                    hh = _parse_hour(str(row.get('ts') or ''))
+                    if hh is None:
+                        continue
+                    hits[hh] += 1
+                    ip = str(row.get('ip') or '').strip()
+                    if ip:
+                        uvs[hh].add(ip)
+        except OSError:
+            pass
+        return jsonify(ok=True, granularity='hour',
+                       days=['%02d:00' % h for h in range(24)],
+                       hits=hits, uv=[len(s) for s in uvs])
+    days, hits, uv = [], [], []
+    d = start
+    while d <= end:
+        day = d.isoformat()
+        days.append(day)
+        n, ips = 0, set()
+        try:
+            with open(_rc.relay_client_visitor_log_path(day),
+                      'r', encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        row = json.loads(line)
+                    except Exception:
+                        continue
+                    if not _countable(row):
+                        continue
+                    n += 1
+                    ip = str(row.get('ip') or '').strip()
+                    if ip:
+                        ips.add(ip)
+        except OSError:
+            pass
+        hits.append(n)
+        uv.append(len(ips))
+        d += datetime.timedelta(days=1)
+    return jsonify(ok=True, granularity='day', days=days, hits=hits, uv=uv)
+
 @app.route('/api/admin/rotate', methods=['POST'])
 def admin_rotate():
     """立即轮换：代打认证服务的 /api/rotate + /api/reschedule（跨进程走本机 HTTP）"""

@@ -705,6 +705,77 @@
           </div>
           <pre id="rm-logs" class="bottom-log-box">-</pre>
         </div>
+
+        <!-- 映射客户端日志下方：在线访客曲线图 + 访问量曲线图（仅统计已启用访客 IP 注入的规则） -->
+        <div class="panel">
+          <h2 data-i18n="chart_uv">在线访客曲线图</h2>
+          <div class="muted" style="margin:0 0 8px" data-i18n="hint_rm_chart_only_injected">仅统计已启用「访客 IP 注入」（HTTP 头 / PROXY Protocol v2）的映射规则。</div>
+          <div class="chartcard dark">
+            <div class="charthead">
+              <span class="pill on" id="rm_uv-pr-today" onclick="dpPreset('rm_uv','today')" data-i18n="pr_today">今天</span>
+              <span class="pill" id="rm_uv-pr-yesterday" onclick="dpPreset('rm_uv','yesterday')" data-i18n="pr_yesterday">昨天</span>
+              <span class="pill" id="rm_uv-pr-7" onclick="dpPreset('rm_uv',7)" data-i18n="pr_7">近7日</span>
+              <span class="pill" id="rm_uv-pr-30" onclick="dpPreset('rm_uv',30)" data-i18n="pr_30">近30日</span>
+              <span class="pill" id="rm_uv-pr-90" onclick="dpPreset('rm_uv',90)" data-i18n="pr_90">近90日</span>
+              <span class="dtrig" id="rm_uv-trig" onclick="dpToggle('rm_uv')"><span id="rm_uv-range">-</span> &#128197;</span>
+            </div>
+            <div class="chart-wrap">
+              <div class="dpop" id="rm_uv-pop">
+                <div class="dp-months">
+                  <div>
+                    <div class="dp-nav"><a onclick="dpNav('rm_uv',-1)">&#8249;</a><span id="rm_uv-m1">-</span><span style="width:20px"></span></div>
+                    <div class="dp-grid" id="rm_uv-g1"></div>
+                  </div>
+                  <div>
+                    <div class="dp-nav"><span style="width:20px"></span><span id="rm_uv-m2">-</span><a onclick="dpNav('rm_uv',1)">&#8250;</a></div>
+                    <div class="dp-grid" id="rm_uv-g2"></div>
+                  </div>
+                </div>
+                <div class="dp-foot">
+                  <span data-i18n="dp_start">已选择开始日期</span>：<b id="rm_uv-s1">-</b>
+                  <span data-i18n="dp_end">已选择结束日期</span>：<b id="rm_uv-s2">-</b>
+                  <button style="margin-left:auto;padding:5px 14px" onclick="dpApply('rm_uv')" data-i18n="dp_apply">应用</button>
+                </div>
+              </div>
+              <div id="rm_uv-chart"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2 data-i18n="chart_hits">访问量曲线图</h2>
+          <div class="muted" style="margin:0 0 8px" data-i18n="hint_rm_chart_only_injected">仅统计已启用「访客 IP 注入」（HTTP 头 / PROXY Protocol v2）的映射规则。</div>
+          <div class="chartcard dark">
+            <div class="charthead">
+              <span class="pill on" id="rm_hits-pr-today" onclick="dpPreset('rm_hits','today')" data-i18n="pr_today">今天</span>
+              <span class="pill" id="rm_hits-pr-yesterday" onclick="dpPreset('rm_hits','yesterday')" data-i18n="pr_yesterday">昨天</span>
+              <span class="pill" id="rm_hits-pr-7" onclick="dpPreset('rm_hits',7)" data-i18n="pr_7">近7日</span>
+              <span class="pill" id="rm_hits-pr-30" onclick="dpPreset('rm_hits',30)" data-i18n="pr_30">近30日</span>
+              <span class="pill" id="rm_hits-pr-90" onclick="dpPreset('rm_hits',90)" data-i18n="pr_90">近90日</span>
+              <span class="dtrig" id="rm_hits-trig" onclick="dpToggle('rm_hits')"><span id="rm_hits-range">-</span> &#128197;</span>
+            </div>
+            <div class="chart-wrap">
+              <div class="dpop" id="rm_hits-pop">
+                <div class="dp-months">
+                  <div>
+                    <div class="dp-nav"><a onclick="dpNav('rm_hits',-1)">&#8249;</a><span id="rm_hits-m1">-</span><span style="width:20px"></span></div>
+                    <div class="dp-grid" id="rm_hits-g1"></div>
+                  </div>
+                  <div>
+                    <div class="dp-nav"><span style="width:20px"></span><span id="rm_hits-m2">-</span><a onclick="dpNav('rm_hits',1)">&#8250;</a></div>
+                    <div class="dp-grid" id="rm_hits-g2"></div>
+                  </div>
+                </div>
+                <div class="dp-foot">
+                  <span data-i18n="dp_start">已选择开始日期</span>：<b id="rm_hits-s1">-</b>
+                  <span data-i18n="dp_end">已选择结束日期</span>：<b id="rm_hits-s2">-</b>
+                  <button style="margin-left:auto;padding:5px 14px" onclick="dpApply('rm_hits')" data-i18n="dp_apply">应用</button>
+                </div>
+              </div>
+              <div id="rm_hits-chart"></div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -897,6 +968,7 @@ const I18N = {
     'edit_policy': 'Edit policy', 'clear_policy': 'Clear policy', 'reset_token': 'Reset token', 'disconnect': 'Disconnect', 'disable': 'Disable', 'enable': 'Enable',
     'rm_enable': 'Auto-connect', 'ph_rm_host': 'IP or domain', 'ph_rm_port': '8024', 'ph_rm_id': 'Must match server', 'ph_rm_token': 'Leave empty to keep current',
     'rm_tls_insecure': 'Skip cert verify', 'ph_rm_ca': 'Optional (PEM)', 'rm_reconnect': 'Reconnect now', 'rm_logs_title': 'Connection Log',
+    'hint_rm_chart_only_injected': 'Counts only mapping rules with Visitor IP Injection enabled (HTTP headers / PROXY Protocol v2).',
     'ph_rm_r_pub': 'Remote port', 'ph_rm_r_host': 'Target host', 'ph_rm_r_port': 'Target port',
     'inj_none': 'None', 'inj_http': 'HTTP headers (X-Real-Ip/XFF)', 'inj_proxy_v2': 'PROXY Protocol v2',
     'rs_running_info': 'Running', 'rm_status_info': 'State: {s} · Peer: {p} · Streams: {n}{e}',
@@ -1007,6 +1079,7 @@ const I18N = {
     'edit_policy': '编辑策略', 'clear_policy': '清除策略', 'reset_token': '重置 Token', 'disconnect': '断开', 'disable': '停用', 'enable': '启用',
     'rm_enable': '自动连接', 'ph_rm_host': 'IP 或域名', 'ph_rm_port': '8024', 'ph_rm_id': '与服务端一致', 'ph_rm_token': '留空保持原值',
     'rm_tls_insecure': '跳过证书校验', 'ph_rm_ca': '可选 (PEM)', 'rm_reconnect': '立即重连', 'rm_logs_title': '连接日志',
+    'hint_rm_chart_only_injected': '仅统计已启用「访客 IP 注入」（HTTP 头 / PROXY Protocol v2）的映射规则。',
     'ph_rm_r_pub': '远端端口', 'ph_rm_r_host': '目标主机', 'ph_rm_r_port': '目标端口',
     'inj_none': '不注入', 'inj_http': 'HTTP 头 (X-Real-Ip/XFF)', 'inj_proxy_v2': 'PROXY Protocol v2',
     'rs_running_info': '运行中', 'rm_status_info': '状态：{s} · 对端：{p} · 活跃流：{n}{e}',
@@ -1143,8 +1216,9 @@ function showTab(name) {
   const mw = $('main-wrap');
   if (mw) mw.classList.toggle('wide', name === 'relay');
   window._tab = name;
-  if (name === 'relay' && _relaySub === 'server') {
-    ['rs_uv', 'rs_hits'].forEach(p => { if (DP[p]) drawChart(p); });
+  if (name === 'relay') {
+    if (_relaySub === 'server') ['rs_uv', 'rs_hits'].forEach(p => { if (DP[p]) drawChart(p); });
+    if (_relaySub === 'client') ['rm_uv', 'rm_hits'].forEach(p => { if (DP[p]) drawChart(p); });
   }
 }
 
@@ -1153,8 +1227,8 @@ function iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padSta
 function iso2txt(s) { return s ? s.replace(/-/g, '/') : '-'; }
 function addDays(s, n) { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + n); return iso(d); }
 
-const ALL_CHARTS = ['uv', 'hits', 'rs_uv', 'rs_hits'];
-const DP = { uv: null, hits: null, rs_uv: null, rs_hits: null };
+const ALL_CHARTS = ['uv', 'hits', 'rs_uv', 'rs_hits', 'rm_uv', 'rm_hits'];
+const DP = { uv: null, hits: null, rs_uv: null, rs_hits: null, rm_uv: null, rm_hits: null };
 function dpInit(p) {
   const today = iso(new Date());
   DP[p] = { start: today, end: today, view: today.slice(0, 7) + '-01', preset: 'today', data: null, phase: 0 };
@@ -1248,10 +1322,10 @@ function dpRender(p) {
 function drawChart(p) {
   const d = DP[p]; if (!d) return;
   const el = $(p + '-chart'); if (!el) return;
-  const isRelay = (p === 'rs_uv' || p === 'rs_hits');
+  const isRelay = (p === 'rs_uv' || p === 'rs_hits' || p === 'rm_uv' || p === 'rm_hits');
   const days = (d.data && d.data.days) || [];
   const hourMode = !!(d.data && d.data.granularity === 'hour');
-  const isUv = (p === 'uv' || p === 'rs_uv');
+  const isUv = (p === 'uv' || p === 'rs_uv' || p === 'rm_uv');
   const vals = (d.data && (isUv ? d.data.uv : d.data.hits)) || [];
   const W = isRelay ? 1080 : 720, H = isRelay ? 270 : 262, L = 56, R = 18, T = 22, B = 36;
   const iw = W - L - R, ih = H - T - B;
@@ -1293,7 +1367,9 @@ function drawChart(p) {
 
 async function loadTraffic(p) {
   const d = DP[p]; if (!d) return;
-  const ep = (p === 'rs_uv' || p === 'rs_hits') ? '/api/admin/relay-traffic' : '/api/admin/traffic';
+  let ep = '/api/admin/traffic';
+  if (p === 'rs_uv' || p === 'rs_hits') ep = '/api/admin/relay-traffic';
+  else if (p === 'rm_uv' || p === 'rm_hits') ep = '/api/admin/relay-client-traffic';
   let r;
   try { r = await api(ep + '?start=' + encodeURIComponent(d.start) + '&end=' + encodeURIComponent(d.end)); }
   catch (e) { return; }
@@ -1946,6 +2022,8 @@ function showRelaySub(sub) {
   $('subtab-client').className = _relaySub === 'client' ? 'on' : '';
   if (_relaySub === 'server') {
     ['rs_uv', 'rs_hits'].forEach(p => { if (DP[p]) drawChart(p); });
+  } else {
+    ['rm_uv', 'rm_hits'].forEach(p => { if (DP[p]) drawChart(p); });
   }
 }
 
@@ -2493,13 +2571,15 @@ setInterval(loadAll, 60000);
 setInterval(() => {
   if (window._tab === 'relay') {
     loadAll();
+    const td = todayStr();
     if (_relaySub === 'server') {
-      if (_rsSrvLogTab === 'runtime' && _rsLogDate === todayStr()) loadRelayLogs('server');
-      if (_rsSrvLogTab === 'visitors' && _rsVisDate === todayStr()) loadRelayVisitors(false);
-      const td = todayStr();
+      if (_rsSrvLogTab === 'runtime' && _rsLogDate === td) loadRelayLogs('server');
+      if (_rsSrvLogTab === 'visitors' && _rsVisDate === td) loadRelayVisitors(false);
       ['rs_uv', 'rs_hits'].forEach(p => { if (DP[p] && DP[p].end >= td) loadTraffic(p); });
+    } else if (_relaySub === 'client') {
+      if (_rmLogDate === td) loadRelayLogs('client');
+      ['rm_uv', 'rm_hits'].forEach(p => { if (DP[p] && DP[p].end >= td) loadTraffic(p); });
     }
-    if (_relaySub === 'client' && _rmLogDate === todayStr()) loadRelayLogs('client');
   }
 }, 8000);
 

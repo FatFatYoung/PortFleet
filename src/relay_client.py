@@ -151,6 +151,20 @@ class RelayClientEngine:
             except Exception:
                 pass
 
+    def _record_client_visitor(self, ip, port=0, public_port=0, target='', inject_mode='', method='', host='', path=''):
+        rc.log_relay_client_visitor({
+            'action': 'allow',
+            'ip': ip or 'unknown',
+            'port': int(port or 0),
+            'public_port': int(public_port or 0),
+            'client_id': str(self.c_cfg.get('client_id') or '').strip(),
+            'target': target or '',
+            'inject_mode': inject_mode or '',
+            'method': method or '',
+            'host': host or '',
+            'path': path or '',
+        })
+
     def _next_conn_id(self, writer):
         self._conn_seq += 1
         conn_id = self._conn_seq
@@ -883,7 +897,22 @@ class RelayClientEngine:
             if len(parts) >= 4 and parts[3].strip().isdigit():
                 remote_pub_port = int(parts[3].strip())
 
-            self._add_log(self._t('log_stream_open', stream_id=sid, addr='%s:%d' % (target_host, target_port)))
+            target_str = '%s:%d' % (target_host, target_port)
+            visitor_str = ''
+            if visitor_ip:
+                visitor_str = '%s:%d' % (visitor_ip, visitor_port) if visitor_port else visitor_ip
+                if remote_pub_port:
+                    self._add_log(self._t(
+                        'log_stream_open_visitor',
+                        stream_id=sid, visitor=visitor_str, pub_port=remote_pub_port, addr=target_str,
+                    ))
+                else:
+                    self._add_log(self._t(
+                        'log_stream_open_visitor_noport',
+                        stream_id=sid, visitor=visitor_str, addr=target_str,
+                    ))
+            else:
+                self._add_log(self._t('log_stream_open', stream_id=sid, addr=target_str))
 
             inject_mode = 'none'
             if remote_pub_port:
@@ -893,6 +922,22 @@ class RelayClientEngine:
                     if r['target_host'] == target_host and r['target_port'] == target_port:
                         inject_mode = r.get('inject_ip', 'none')
                         break
+
+            def _log_http_entry(ent, ent_ip=''):
+                v_disp = ent_ip or visitor_str or visitor_ip
+                if not v_disp:
+                    return
+                req_s = '%s %s%s' % (ent.get('method', ''), ent.get('host', ''), ent.get('path', ''))
+                if remote_pub_port:
+                    self._add_log(self._t(
+                        'log_stream_http_request',
+                        stream_id=sid, visitor=v_disp, pub_port=remote_pub_port, req=req_s,
+                    ))
+                else:
+                    self._add_log(self._t(
+                        'log_stream_http_request_noport',
+                        stream_id=sid, visitor=v_disp, req=req_s,
+                    ))
 
             local_reader, local_writer = await asyncio.open_connection(target_host, target_port)
             try:
@@ -904,21 +949,53 @@ class RelayClientEngine:
                     if hdr:
                         local_writer.write(hdr)
                         await local_writer.drain()
+                        self._record_client_visitor(
+                            ip=visitor_ip, port=visitor_port, public_port=remote_pub_port,
+                            target=target_str, inject_mode='proxy_v2',
+                        )
 
                 http_first_pending = (inject_mode == 'http' and bool(visitor_ip))
+                http_inj_parser = (
+                    rc.HttpRequestStreamParser(peer_ip=visitor_ip, trusted_proxies='', trusted=False)
+                    if (inject_mode == 'http' and bool(visitor_ip)) else None
+                )
+                plain_first_checked = False
 
                 async def forward_to_local():
-                    nonlocal http_first_pending
+                    nonlocal http_first_pending, plain_first_checked
                     try:
                         while True:
                             chunk = await queue.get()
                             if chunk is None:
                                 break
-                            if http_first_pending:
-                                http_first_pending = False
-                                chunk = rc.inject_http_visitor_ip(chunk, visitor_ip)
-                            local_writer.write(chunk)
-                            await local_writer.drain()
+                            if http_inj_parser is not None:
+                                entries = http_inj_parser.feed(chunk)
+                                if http_first_pending:
+                                    http_first_pending = False
+                                    chunk = rc.inject_http_visitor_ip(chunk, visitor_ip)
+                                local_writer.write(chunk)
+                                await local_writer.drain()
+                                for ent in entries:
+                                    _log_http_entry(ent, ent.get('client_ip') or visitor_str)
+                                    self._record_client_visitor(
+                                        ip=ent.get('client_ip') or visitor_ip,
+                                        port=visitor_port,
+                                        public_port=remote_pub_port,
+                                        target=target_str,
+                                        inject_mode='http',
+                                        method=ent.get('method', ''),
+                                        host=ent.get('host', ''),
+                                        path=ent.get('path', ''),
+                                    )
+                            else:
+                                if not plain_first_checked:
+                                    plain_first_checked = True
+                                    if visitor_ip:
+                                        hm, hh, hp = rc.parse_http_request_info(chunk)
+                                        if hm:
+                                            _log_http_entry({'method': hm, 'host': hh, 'path': hp}, visitor_str)
+                                local_writer.write(chunk)
+                                await local_writer.drain()
                     except asyncio.CancelledError:
                         pass
                     except Exception as e:

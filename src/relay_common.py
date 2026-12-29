@@ -132,6 +132,33 @@ def relay_visitor_log_path(date_str=''):
     return os.path.join(LOG_DIR, 'relay-visitors-%s.log' % day)
 
 
+def relay_client_visitor_log_path(date_str=''):
+    """Return full path for daily relay client visitor log: logs/relay-client-visitors-YYYY-MM-DD.log."""
+    day = str(date_str or '').strip() or time.strftime('%Y-%m-%d')
+    return os.path.join(LOG_DIR, 'relay-client-visitors-%s.log' % day)
+
+
+def log_relay_client_visitor(record):
+    """Append one JSONL relay client visitor entry to daily logs/relay-client-visitors-YYYY-MM-DD.log.
+
+    Records only traffic on mapping rules with Visitor IP Injection enabled.
+    Completely isolated from relay-client, relay-visitors, and access logs.
+    """
+    try:
+        now_str = time.strftime('%Y-%m-%d %H:%M:%S')
+        day = now_str[:10]
+        entry = dict(record or {})
+        entry.pop('ts', None)
+        ordered = {'ts': now_str}
+        ordered.update(entry)
+        os.makedirs(LOG_DIR, exist_ok=True)
+        path = relay_client_visitor_log_path(day)
+        with open(path, 'a', encoding='utf-8', errors='replace') as f:
+            f.write(json.dumps(ordered, ensure_ascii=False, separators=(',', ':')) + '\n')
+    except Exception:
+        pass
+
+
 def log_relay_visitor(record):
     """Append one JSONL relay visitor entry to daily logs/relay-visitors-YYYY-MM-DD.log.
 
