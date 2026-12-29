@@ -79,20 +79,20 @@ def main():
         # Write sample relay visitor logs + unrelated access log (must NOT pollute relay traffic!)
         os.makedirs(rc.LOG_DIR, exist_ok=True)
         day1_lines = [
-            json.dumps({'ts': '2026-12-26 08:10:00', 'action': 'allow', 'ip': '1.1.1.1', 'public_port': 50080}),
-            json.dumps({'ts': '2026-12-26 08:25:00', 'action': 'allow', 'ip': '1.1.1.1', 'public_port': 50080}),
-            json.dumps({'ts': '2026-12-26 08:40:00', 'action': 'allow', 'ip': '2.2.2.2', 'public_port': 50080}),
-            json.dumps({'ts': '2026-12-26 08:45:00', 'action': 'deny', 'ip': '9.9.9.9', 'public_port': 50080, 'reason': 'firewall'}),
+            json.dumps({'ts': '2026-12-26 08:10:00', 'action': 'allow', 'ip': '198.51.100.1', 'public_port': 50080}),
+            json.dumps({'ts': '2026-12-26 08:25:00', 'action': 'allow', 'ip': '198.51.100.1', 'public_port': 50080}),
+            json.dumps({'ts': '2026-12-26 08:40:00', 'action': 'allow', 'ip': '198.51.100.2', 'public_port': 50080}),
+            json.dumps({'ts': '2026-12-26 08:45:00', 'action': 'deny', 'ip': '203.0.113.9', 'public_port': 50080, 'reason': 'firewall'}),
             'not-valid-json-line',
-            json.dumps({'ts': '2026-12-26 21:05:00', 'action': 'allow', 'ip': '3.3.3.3', 'public_port': 50080}),
+            json.dumps({'ts': '2026-12-26 21:05:00', 'action': 'allow', 'ip': '198.51.100.3', 'public_port': 50080}),
         ]
         with open(rc.relay_visitor_log_path('2026-12-26'), 'w', encoding='utf-8') as f:
             f.write('\n'.join(day1_lines) + '\n')
 
         day3_lines = [
-            json.dumps({'ts': '2026-12-28 14:00:00', 'action': 'allow', 'ip': '1.1.1.1', 'public_port': 50080}),
-            json.dumps({'ts': '2026-12-28 14:30:00', 'action': 'allow', 'ip': '4.4.4.4', 'public_port': 50080}),
-            json.dumps({'ts': '2026-12-28 14:35:00', 'action': 'deny', 'ip': '8.8.8.8', 'public_port': 50080, 'reason': 'visitor_ip_policy'}),
+            json.dumps({'ts': '2026-12-28 14:00:00', 'action': 'allow', 'ip': '198.51.100.1', 'public_port': 50080}),
+            json.dumps({'ts': '2026-12-28 14:30:00', 'action': 'allow', 'ip': '198.51.100.4', 'public_port': 50080}),
+            json.dumps({'ts': '2026-12-28 14:35:00', 'action': 'deny', 'ip': '203.0.113.8', 'public_port': 50080, 'reason': 'visitor_ip_policy'}),
         ]
         with open(rc.relay_visitor_log_path('2026-12-28'), 'w', encoding='utf-8') as f:
             f.write('\n'.join(day3_lines) + '\n')
@@ -100,7 +100,7 @@ def main():
         # Decoy access log on 2026-12-26 (must NOT be counted by relay-traffic!)
         os.makedirs(rc.LOG_DIR, exist_ok=True)
         with open(os.path.join(rc.LOG_DIR, 'access-2026-12-26.log'), 'w', encoding='utf-8') as f:
-            f.write(json.dumps({'ts': '2026-12-26 08:00:00', 'event': 'access', 'client_ip': '7.7.7.7'}) + '\n' * 5)
+            f.write(json.dumps({'ts': '2026-12-26 08:00:00', 'event': 'access', 'client_ip': '203.0.113.7'}) + '\n' * 5)
 
         # Case 1: single-day hourly aggregation (2026-12-26)
         r_hr = client.get('/api/admin/relay-traffic?start=2026-12-26&end=2026-12-26').get_json()

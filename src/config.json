@@ -37,6 +37,6 @@
     "max_packet_size": 1048576,
     "rules": []
   },
-  "public_egress_ip": "8.146.228.176",
-  "public_egress_ip_auto": "8.146.228.176"
+  "public_egress_ip": "",
+  "public_egress_ip_auto": ""
 }

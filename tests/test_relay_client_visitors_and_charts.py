@@ -68,10 +68,10 @@ async def _run_stream_checks(rc, relay_client, tmp):
         b'X-Real-Ip: 6.6.6.6\r\n'
         b'X-Forwarded-For: 6.6.6.6\r\n\r\n'
     )
-    await feed_stream(1, ('127.0.0.1:%d\t223.73.24.90\t54321\t20000' % target_port).encode('utf-8'), http_req)
-    await feed_stream(2, ('127.0.0.1:%d\t223.73.24.99\t54322\t20001' % target_port).encode('utf-8'), http_req)
-    await feed_stream(3, ('127.0.0.1:%d\t223.73.24.91\t54323\t20002' % target_port).encode('utf-8'), b'PING')
-    await feed_stream(4, ('127.0.0.1:%d\t223.73.24.98\t54324\t20001' % target_port).encode('utf-8'), b'SSH-2.0-OpenSSH_8.9\r\n')
+    await feed_stream(1, ('127.0.0.1:%d\t198.51.100.10\t54321\t20000' % target_port).encode('utf-8'), http_req)
+    await feed_stream(2, ('127.0.0.1:%d\t198.51.100.99\t54322\t20001' % target_port).encode('utf-8'), http_req)
+    await feed_stream(3, ('127.0.0.1:%d\t198.51.100.11\t54323\t20002' % target_port).encode('utf-8'), b'PING')
+    await feed_stream(4, ('127.0.0.1:%d\t198.51.100.98\t54324\t20001' % target_port).encode('utf-8'), b'SSH-2.0-OpenSSH_8.9\r\n')
 
     srv.close()
     await srv.wait_closed()
@@ -114,7 +114,8 @@ def main():
         engine, received = asyncio.run(_run_stream_checks(rc, relay_client, tmp))
 
         assert len(received) == 4, len(received)
-        assert b'X-Real-Ip: 223.73.24.90' in received[0] and b'6.6.6.6' not in received[0], received[0]
+        assert b'X-Real-Ip: 198.51.100.10' in received[0] and b'X-Forwarded-For: 198.51.100.10' in received[0], received[0]
+        assert b'6.6.6.6' not in received[0], received[0]
         assert b'6.6.6.6' in received[1], received[1]
         assert received[2].startswith(rc.PROXY_V2_SIG), received[2]
         assert received[3] == b'SSH-2.0-OpenSSH_8.9\r\n', received[3]
@@ -123,7 +124,7 @@ def main():
         # Verify runtime log does NOT contain per-visitor IP/request spam
         joined_runtime = '\n'.join(engine.ring_logs)
         assert 'runtime boot check' in joined_runtime, joined_runtime
-        assert '223.73.24.90' not in joined_runtime and 'GET app.local' not in joined_runtime, joined_runtime
+        assert '198.51.100.10' not in joined_runtime and 'GET app.local' not in joined_runtime, joined_runtime
         print('PASS Runtime log cleanly separated from visitor traffic')
 
         today = time.strftime('%Y-%m-%d')
@@ -132,17 +133,17 @@ def main():
         assert len(vis_rows) == 4, vis_rows
         modes = [r['inject_mode'] for r in vis_rows]
         assert modes == ['http', 'none', 'proxy_v2', 'none'], modes
-        assert vis_rows[0]['ip'] == '223.73.24.90' and vis_rows[0]['method'] == 'GET' and vis_rows[0]['path'] == '/demo?a=1', vis_rows[0]
-        assert vis_rows[1]['ip'] == '223.73.24.99' and vis_rows[1]['method'] == 'GET', vis_rows[1]
-        assert vis_rows[2]['ip'] == '223.73.24.91' and vis_rows[2]['inject_mode'] == 'proxy_v2', vis_rows[2]
-        assert vis_rows[3]['ip'] == '223.73.24.98' and vis_rows[3]['method'] == '' and vis_rows[3]['inject_mode'] == 'none', vis_rows[3]
+        assert vis_rows[0]['ip'] == '198.51.100.10' and vis_rows[0]['method'] == 'GET' and vis_rows[0]['path'] == '/demo?a=1', vis_rows[0]
+        assert vis_rows[1]['ip'] == '198.51.100.99' and vis_rows[1]['method'] == 'GET', vis_rows[1]
+        assert vis_rows[2]['ip'] == '198.51.100.11' and vis_rows[2]['inject_mode'] == 'proxy_v2', vis_rows[2]
+        assert vis_rows[3]['ip'] == '198.51.100.98' and vis_rows[3]['method'] == '' and vis_rows[3]['inject_mode'] == 'none', vis_rows[3]
         print('PASS Visitor log contains full visitor details across all mapping rules')
 
         # Add decoy deny row + server relay-visitors log -> must NOT pollute client endpoints
         with open(vis_log_path, 'a', encoding='utf-8') as f:
-            f.write(json.dumps({'ts': today + ' 12:01:00', 'action': 'deny', 'ip': '8.8.8.8', 'inject_mode': 'http'}) + '\n')
+            f.write(json.dumps({'ts': today + ' 12:01:00', 'action': 'deny', 'ip': '203.0.113.8', 'inject_mode': 'http'}) + '\n')
         with open(rc.relay_visitor_log_path(today), 'w', encoding='utf-8') as f:
-            f.write(json.dumps({'ts': today + ' 12:02:00', 'action': 'allow', 'ip': '7.7.7.7', 'public_port': 20000}) + '\n')
+            f.write(json.dumps({'ts': today + ' 12:02:00', 'action': 'allow', 'ip': '203.0.113.7', 'public_port': 20000}) + '\n')
 
         conn = admin.sqlite3.connect(admin.DB_PATH)
         conn.execute('UPDATE users SET password_hash=?, must_change_password=0 WHERE username=?',
