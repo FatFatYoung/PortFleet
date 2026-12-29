@@ -71,10 +71,10 @@
   .logo-img { height: 22px; vertical-align: -5px; margin-right: 7px; }
 
   /* feature grid */
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
   .card {
     background: var(--card); border: 1px solid var(--border); border-radius: 14px;
-    padding: 22px 22px 20px;
+    padding: 22px 22px 20px; display: flex; flex-direction: column;
   }
   .card .ic { font-size: 26px; margin-bottom: 10px; }
   .card h3 { font-size: 17px; margin-bottom: 6px; }
@@ -102,15 +102,16 @@
   .preview-card a:hover img { transform: translateY(-2px); }
 
   /* steps */
-  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
-  .step { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 24px; }
+  .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+  .step { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; }
   .step .n {
     width: 34px; height: 34px; border-radius: 50%; background: var(--accent);
     color: #fff; display: flex; align-items: center; justify-content: center;
-    font-weight: 700; margin-bottom: 12px;
+    font-weight: 700; margin-bottom: 12px; flex-shrink: 0;
   }
   .step h3 { font-size: 16.5px; margin-bottom: 6px; }
-  .step p { color: var(--muted); font-size: 14.5px; }
+  .step p { color: var(--muted); font-size: 14.5px; margin-bottom: 12px; }
+  .step pre { margin-top: auto; }
   pre {
     background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px;
     padding: 16px 18px; overflow-x: auto; font-family: Consolas, monospace; font-size: 13.5px;
@@ -154,10 +155,14 @@
   .copy { margin-top: 26px; font-size: 13px; color: #64748b; }
   .copy a { display: inline; margin: 0; color: inherit; }
 
+  @media (max-width: 900px) {
+    .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
   @media (max-width: 640px) {
     .hero h1 { font-size: 32px; }
     .hero .sub { font-size: 16.5px; }
     .nav nav { display: none; }
+    .steps { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -203,12 +208,14 @@
 <section id="highlights" class="alt" style="padding:56px 0">
   <div class="wrap">
     <h2>Why PortFleet</h2>
-    <p class="lead">Four capabilities that rarely appear together in a single, self-contained Windows binary.</p>
+    <p class="lead">Six core capabilities engineered into one self-contained Windows binary.</p>
     <div class="grid">
       <div class="card"><div class="ic">🚪</div><h3>1. Zero-Change Network-Layer Takeover</h3><p>Put a unified login gate in front of existing HTTP and HTTPS services without moving ports, editing configs, or touching application code. Kernel-level interception ensures no visitor can bypass the gate.</p></div>
-      <div class="card"><div class="ic">🔁</div><h3>2. Single-Port Rotating Inline Auth</h3><p>Need sign-in on a strict firewall that only opens port 80 or 443? The internal auth service binds only to <code>127.0.0.1</code> and rotates both random port and high-entropy token every 30 minutes, proxied inline on your managed port with an IP-bound jump cookie. Direct or invalid URLs return a clean <code>404</code>.</p></div>
-      <div class="card"><div class="ic">🔌</div><h3>3. TCP Relay + Login Gate in One EXE</h3><p>Built-in relay server and mapping client bridge remote TCP/Web services across networks. Forward SSH, RDP, or databases transparently as raw TCP — or bridge remote internal web apps straight behind PortFleet's unified login gate, user ACLs, HTTPS certificates, and real visitor IP propagation.</p></div>
-      <div class="card"><div class="ic">🧭</div><h3>4. Per-Port Reach Control &amp; Isolated Audit Logs</h3><p>Control <code>Local</code> / <code>LAN</code> / <code>Internet</code> reachability independently for every managed port, relay control port, and mapped port alongside a network-layer global firewall. Takeover access logs, relay runtime logs, and relay visitor logs stay completely separate — and clearing the UI view never deletes local archives.</p></div>
+      <div class="card"><div class="ic">🔁</div><h3>2. Single-Port Rotating Inline Auth</h3><p>Sign in cleanly even when the firewall only opens port <code>80</code> or <code>443</code>. The internal auth service binds exclusively to <code>127.0.0.1</code>, rotates both random port and high-entropy token every 30 minutes, and rejects direct or invalid links with a plain <code>404</code>.</p></div>
+      <div class="card"><div class="ic">🔌</div><h3>3. TCP Relay + Login Gate in One EXE</h3><p>Bridge remote SSH, RDP, or databases as raw TCP, or expose internal web apps directly behind PortFleet's unified login gate, per-user ACLs, HTTPS certificates, and real visitor IP propagation (<code>X-Real-Ip</code>/<code>XFF</code> or <code>PROXY v2</code>).</p></div>
+      <div class="card"><div class="ic">🧭</div><h3>4. Per-Port Reach &amp; Global Firewall</h3><p>Control <code>Local</code> / <code>LAN</code> / <code>Internet</code> reachability independently for every takeover port, relay control port, and mapped port, backed by a silent IPv4/IPv6 global blacklist or whitelist enforced at the network layer.</p></div>
+      <div class="card"><div class="ic">📈</div><h3>5. Isolated Audit Logs &amp; Live Curves</h3><p>Daily logs stay strictly separated (<code>access</code>, <code>relay-server</code>, <code>relay-visitors</code>, <code>relay-client</code>) with hourly/daily visitor and traffic curves — clearing the UI view never deletes local files.</p></div>
+      <div class="card"><div class="ic">📦</div><h3>6. Web Console &amp; Self-Contained EXE</h3><p>Manage everything from one bilingual (English / 简体中文) dark-themed console with zero RDP required, zero external runtime dependencies, silent single-EXE install, and SHA-256 verified auto-updates with rollback.</p></div>
     </div>
     <div class="figure-card">
       <a href="images/architecture.svg" target="_blank" rel="noopener">
@@ -287,12 +294,14 @@
 <section id="quickstart">
   <div class="wrap">
     <h2>Quick Start</h2>
-    <p class="lead">Up and running in four straightforward steps — no command line required.</p>
+    <p class="lead">Six straightforward steps from silent install to a protected, encrypted production setup — no command line required.</p>
     <div class="steps">
-      <div class="step"><div class="n">1</div><h3>Download &amp; Double-Click</h3><p>Run <code>PortFleet.exe</code> and accept the UAC prompt. It installs to <code>%SystemDrive%\PortFleet</code>, registers auto-start and starts the service immediately.</p></div>
+      <div class="step"><div class="n">1</div><h3>Download &amp; Double-Click</h3><p>Run <code>PortFleet.exe</code> and accept the UAC prompt. It installs to <code>%SystemDrive%\PortFleet</code>, registers auto-start and starts the service immediately — zero Python, Node, or .NET required.</p></div>
       <div class="step"><div class="n">2</div><h3>Sign In to Console</h3><p>The admin console opens automatically (or visit it directly). Sign in with <code>admin</code> / <code>admin</code> and set a new password — forced on first login.</p><pre>http://127.0.0.1:28765</pre></div>
-      <div class="step"><div class="n">3</div><h3>Gate Local Ports</h3><p>Add existing HTTP/HTTPS ports you want to protect, create users, and assign per-user port ACLs. Visitors meet an inline rotating login page before reaching your services.</p></div>
-      <div class="step"><div class="n">4</div><h3>Bridge Remote Services (TCP Relay)</h3><p>Enable <strong>Relay Server</strong> on the host (and add a client ID/token), then enable <strong>Mapping Client</strong> on the remote machine. Forward raw TCP or bridge remote web apps straight behind PortFleet's login gate.</p></div>
+      <div class="step"><div class="n">3</div><h3>Gate Local Web Ports</h3><p>Add existing HTTP/HTTPS ports you want to protect, create users, and assign per-user port ACLs. Visitors meet an inline rotating login page before reaching your services.</p></div>
+      <div class="step"><div class="n">4</div><h3>Start the Relay Server</h3><p>In <strong>Port Mapping → Relay Server</strong>, start the service (default control port <code>8024</code>), add a client ID and token (stored as PBKDF2 hash), and switch the control reach mode to <code>Internet</code> for remote clients.</p></div>
+      <div class="step"><div class="n">5</div><h3>Connect a Mapping Client</h3><p>On a LAN/NAT machine, open <strong>Port Mapping → Mapping Client</strong>, enter the server address, client ID, and token, add your forwarding rules (raw TCP or Web gate + optional Visitor IP Injection), and click Connect.</p></div>
+      <div class="step"><div class="n">6</div><h3>Harden TLS, HTTPS &amp; Monitor</h3><p>Enable control-channel <strong>TLS</strong>, pick an HTTPS cert mode (<code>auto</code> / <code>file</code> / <code>ca</code>), set per-port IP allowlists, and monitor live <strong>Online Visitors &amp; Traffic</strong> curves with daily archived logs and one-click verified updates.</p></div>
     </div>
     <table style="margin-top:28px">
       <tr><th>System Requirements</th><th>Details</th></tr>
