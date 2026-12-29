@@ -1,0 +1,171 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 576" width="1120" height="576" role="img" aria-label="PortFleet Architecture: Zero-Change Gateway Auth and TCP Relay">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="blueCard" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0c4a6e"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="cyanCard" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#083344"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <marker id="arrCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arrGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4ade80"/>
+    </marker>
+    <marker id="arrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+    </marker>
+    <style>
+      .t-title { font: 700 18px 'Segoe UI', system-ui, -apple-system, sans-serif; fill: #f8fafc; }
+      .t-sub   { font: 500 12px 'Segoe UI', system-ui, -apple-system, sans-serif; fill: #94a3b8; }
+      .t-sec   { font: 700 13.5px 'Segoe UI', system-ui, -apple-system, sans-serif; fill: #38bdf8; }
+      .t-node  { font: 700 13px 'Segoe UI', system-ui, -apple-system, sans-serif; fill: #f1f5f9; }
+      .t-desc  { font: 400 11px 'Segoe UI', system-ui, -apple-system, sans-serif; fill: #cbd5e1; }
+      .t-small { font: 500 10px 'Segoe UI', system-ui, -apple-system, sans-serif; fill: #94a3b8; }
+      .t-mono  { font: 600 10.5px Consolas, 'Courier New', monospace; fill: #7dd3fc; }
+      .t-badge { font: 600 11.5px 'Segoe UI', system-ui, -apple-system, sans-serif; fill: #e2e8f0; }
+      .t-pill  { font: 600 11.5px 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    </style>
+  </defs>
+
+  <!-- Outer canvas -->
+  <rect x="1" y="1" width="1118" height="574" rx="14" fill="url(#bg)" stroke="#1e293b" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="28" y="42" class="t-title">PortFleet — Unified Gateway Authentication &amp; TCP Relay Architecture</text>
+  <text x="28" y="62" class="t-sub">Network-layer takeover + single-port rotating inline auth + built-in TCP/Web relay in a single Windows EXE</text>
+  <rect x="838" y="22" width="254" height="28" rx="14" fill="#1e293b" stroke="#334155"/>
+  <circle cx="856" cy="36" r="4.5" fill="#22c55e"/>
+  <text x="868" y="40" class="t-badge">Single-EXE · Zero Runtime Deps</text>
+
+  <!-- ==================== SECTION 1: TAKEOVER + INLINE AUTH ==================== -->
+  <rect x="28" y="78" width="1064" height="210" rx="12" fill="#111c30" stroke="#24344d" stroke-width="1.5"/>
+  <rect x="28" y="78" width="5" height="28" rx="2" fill="#38bdf8"/>
+  <text x="46" y="98" class="t-sec">1. Zero-Change Network-Layer Takeover + Single-Port Rotating Inline Auth</text>
+
+  <!-- Node 1: External Client (46..180) -->
+  <rect x="46" y="124" width="134" height="124" rx="9" fill="#1e293b" stroke="#475569" stroke-width="1.3"/>
+  <text x="113" y="148" text-anchor="middle" class="t-node">External Client</text>
+  <text x="113" y="169" text-anchor="middle" class="t-desc">Browser / HTTP</text>
+  <rect x="58" y="184" width="110" height="24" rx="5" fill="#0f172a" stroke="#334155"/>
+  <text x="113" y="200" text-anchor="middle" class="t-mono">Port 80 / 443</text>
+  <text x="113" y="232" text-anchor="middle" class="t-small">No URL or app change</text>
+
+  <!-- Arrow 1->2 -->
+  <line x1="180" y1="186" x2="204" y2="186" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrCyan)"/>
+
+  <!-- Node 2: WinDivert (208..372) -->
+  <rect x="208" y="124" width="164" height="124" rx="9" fill="url(#cyanCard)" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="290" y="148" text-anchor="middle" class="t-node">WinDivert Driver</text>
+  <text x="290" y="169" text-anchor="middle" class="t-desc">Kernel-layer TCP</text>
+  <text x="290" y="186" text-anchor="middle" class="t-desc">destination port rewrite</text>
+  <rect x="222" y="200" width="136" height="24" rx="5" fill="#0b2533" stroke="#0ea5e9"/>
+  <text x="290" y="216" text-anchor="middle" class="t-mono">Zero Bypass Path</text>
+  <text x="290" y="236" text-anchor="middle" class="t-small">IP untouched · shadow port</text>
+
+  <!-- Arrow 2->3 -->
+  <line x1="372" y1="186" x2="396" y2="186" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrCyan)"/>
+
+  <!-- Node 3: Unified Auth Gateway (400..688) -->
+  <rect x="400" y="118" width="288" height="136" rx="9" fill="url(#blueCard)" stroke="#38bdf8" stroke-width="1.8"/>
+  <text x="544" y="142" text-anchor="middle" class="t-node">Unified Auth Gateway (Node.js)</text>
+  <text x="544" y="160" text-anchor="middle" class="t-desc">Checks host-scoped session cookie</text>
+  <rect x="414" y="171" width="260" height="33" rx="6" fill="#0f172a" stroke="#0284c7"/>
+  <text x="544" y="185" text-anchor="middle" class="t-mono">No Cookie → Same-Port Inline Auth</text>
+  <text x="544" y="198" text-anchor="middle" class="t-small">127.0.0.1:&lt;rand&gt; · rotates port + token every 30m</text>
+  <rect x="414" y="212" width="260" height="28" rx="6" fill="#0f172a" stroke="#334155"/>
+  <text x="544" y="230" text-anchor="middle" class="t-desc">Direct / invalid auth URL → Clean 404</text>
+
+  <!-- Arrow 3->4 (688..752 = 64px clean gap) -->
+  <line x1="688" y1="186" x2="746" y2="186" stroke="#4ade80" stroke-width="2" marker-end="url(#arrGreen)"/>
+  <text x="718" y="176" text-anchor="middle" class="t-small" fill="#4ade80" style="font-weight:700">Auth OK</text>
+
+  <!-- Node 4: Original Site (752..896) -->
+  <rect x="752" y="124" width="144" height="124" rx="9" fill="#0f2922" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="824" y="148" text-anchor="middle" class="t-node">Original Site</text>
+  <text x="824" y="169" text-anchor="middle" class="t-desc">IIS / Nginx / App</text>
+  <rect x="766" y="183" width="116" height="24" rx="5" fill="#0b1f1a" stroke="#16a34a"/>
+  <text x="824" y="199" text-anchor="middle" class="t-mono" fill="#86efac">127.0.0.1:8080</text>
+  <text x="824" y="232" text-anchor="middle" class="t-small">Zero code or config edit</text>
+
+  <!-- Arrow 4->5 (896..922) -->
+  <line x1="896" y1="186" x2="916" y2="186" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrAmber)"/>
+
+  <!-- Node 5: Audit & UV (922..1074) -->
+  <rect x="922" y="124" width="152" height="124" rx="9" fill="#261e0f" stroke="#f59e0b" stroke-width="1.4"/>
+  <text x="998" y="148" text-anchor="middle" class="t-node">Audit &amp; Curves</text>
+  <text x="998" y="169" text-anchor="middle" class="t-desc">Per-user port ACL</text>
+  <text x="998" y="187" text-anchor="middle" class="t-desc">HTTPS &amp; WebSocket</text>
+  <text x="998" y="205" text-anchor="middle" class="t-desc">Daily JSONL audit</text>
+  <text x="998" y="223" text-anchor="middle" class="t-small">UV &amp; Traffic charts</text>
+
+  <!-- Footer note bar inside Section 1 -->
+  <rect x="46" y="256" width="1028" height="22" rx="6" fill="#0b1424" stroke="#1e293b"/>
+  <text x="560" y="271" text-anchor="middle" class="t-pill" fill="#93c5fd">Works seamlessly even when the firewall / cloud security group opens ONLY port 80 — the auth service binds 127.0.0.1 exclusively</text>
+
+  <!-- ==================== SECTION 2: TCP RELAY + WEB SIGN-IN GATE ==================== -->
+  <rect x="28" y="306" width="1064" height="236" rx="12" fill="#111c30" stroke="#24344d" stroke-width="1.5"/>
+  <rect x="28" y="306" width="5" height="28" rx="2" fill="#22c55e"/>
+  <text x="46" y="326" class="t-sec" style="fill:#4ade80">2. Built-In TCP Relay Server + Mapping Client + Unified Web Sign-In Gate</text>
+
+  <!-- Left: LAN / NAT Hosts (46..252) -->
+  <rect x="46" y="350" width="206" height="76" rx="9" fill="#1e293b" stroke="#475569" stroke-width="1.3"/>
+  <text x="149" y="373" text-anchor="middle" class="t-node">LAN / NAT Host A (Client)</text>
+  <text x="149" y="392" text-anchor="middle" class="t-desc">SSH · RDP · MySQL · Any TCP</text>
+  <text x="149" y="410" text-anchor="middle" class="t-small">Raw TCP passthrough (user-space)</text>
+
+  <rect x="46" y="440" width="206" height="76" rx="9" fill="#1e293b" stroke="#475569" stroke-width="1.3"/>
+  <text x="149" y="463" text-anchor="middle" class="t-node">LAN / NAT Host B (Client)</text>
+  <text x="149" y="482" text-anchor="middle" class="t-desc">Internal HTTP / HTTPS Web App</text>
+  <text x="149" y="500" text-anchor="middle" class="t-small">X-Real-Ip/XFF or PROXY v2 injection</text>
+
+  <!-- Tunnel arrows (cleanly above and below the central TCP/TLS pill, zero line-text crossing!) -->
+  <line x1="252" y1="382" x2="378" y2="380" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrCyan)"/>
+  <line x1="252" y1="478" x2="378" y2="472" stroke="#4ade80" stroke-width="2" marker-end="url(#arrGreen)"/>
+
+  <!-- Centered Tunnel Badge in clean middle gap -->
+  <rect x="268" y="408" width="108" height="36" rx="8" fill="#0b2533" stroke="#0ea5e9" stroke-width="1.2"/>
+  <text x="322" y="423" text-anchor="middle" class="t-mono">TCP / TLS :8024</text>
+  <text x="322" y="437" text-anchor="middle" class="t-small">15s Heartbeat</text>
+
+  <!-- Middle: Relay Server (384..674) -->
+  <rect x="384" y="350" width="290" height="166" rx="9" fill="url(#blueCard)" stroke="#38bdf8" stroke-width="1.6"/>
+  <text x="529" y="373" text-anchor="middle" class="t-node">PortFleet Relay Server</text>
+  <text x="529" y="391" text-anchor="middle" class="t-small">SQLite PBKDF2 · Brute-force Guard · BUSY / DENIED</text>
+
+  <rect x="400" y="405" width="258" height="44" rx="7" fill="#0f172a" stroke="#334155"/>
+  <text x="529" y="424" text-anchor="middle" class="t-desc" style="fill:#7dd3fc;font-weight:700">Raw TCP Relay Mode</text>
+  <text x="529" y="440" text-anchor="middle" class="t-small">Per-port Local / LAN / Internet &amp; IP ACL</text>
+
+  <rect x="400" y="459" width="258" height="45" rx="7" fill="#0f2922" stroke="#22c55e"/>
+  <text x="529" y="478" text-anchor="middle" class="t-desc" style="fill:#86efac;font-weight:700">Web Sign-In Gate Mode</text>
+  <text x="529" y="494" text-anchor="middle" class="t-small">Bridges relayed web app into Unified Login Gate</text>
+
+  <!-- Arrow 2->3 (674..706) -->
+  <line x1="674" y1="433" x2="702" y2="433" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrCyan)"/>
+
+  <!-- Right: Web Console, Isolated Logs, Real-IP Curves (708..1074) -->
+  <rect x="708" y="350" width="366" height="166" rx="9" fill="#1e293b" stroke="#334155" stroke-width="1.4"/>
+  <text x="891" y="373" text-anchor="middle" class="t-node">Unified Web Console &amp; Observability</text>
+
+  <rect x="724" y="386" width="334" height="34" rx="6" fill="#0f172a" stroke="#334155"/>
+  <text x="738" y="401" class="t-desc" style="font-weight:700;fill:#f8fafc">Web Admin (:28765)</text>
+  <text x="738" y="414" class="t-small">No RDP needed · Live clients · Hot-reload · EN / 中文</text>
+
+  <rect x="724" y="426" width="334" height="34" rx="6" fill="#0f172a" stroke="#334155"/>
+  <text x="738" y="441" class="t-desc" style="font-weight:700;fill:#f8fafc">Isolated Daily Logs (History-Safe UI Clear)</text>
+  <text x="738" y="454" class="t-small">access · relay-server · relay-visitors · relay-client logs</text>
+
+  <rect x="724" y="466" width="334" height="36" rx="6" fill="#0f172a" stroke="#334155"/>
+  <text x="738" y="481" class="t-desc" style="font-weight:700;fill:#38bdf8">Built-in Visitor &amp; Traffic Curves</text>
+  <text x="738" y="495" class="t-small">Single-day 24h drill-down · Dual-month calendar · Real IP</text>
+
+  <!-- Bottom tagline -->
+  <text x="560" y="558" text-anchor="middle" class="t-small">One account database · One admin console · One unified login gate for local takeover ports and relayed internal services</text>
+</svg>

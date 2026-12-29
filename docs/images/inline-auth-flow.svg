@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 452" width="1040" height="452" role="img" aria-label="PortFleet Single-Port Rotating Inline Auth Request Sequence">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="gwHead" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </linearGradient>
+    <marker id="aCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="aAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+    </marker>
+    <marker id="aGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4ade80"/>
+    </marker>
+    <style>
+      .h1   { font: 700 17.5px 'Segoe UI', system-ui, -apple-system, sans-serif; fill: #f8fafc; }
+      .h2   { font: 500 12px 'Segoe UI', system-ui, -apple-system, sans-serif; fill: #94a3b8; }
+      .lh   { font: 700 12.5px 'Segoe UI', system-ui, -apple-system, sans-serif; fill: #f8fafc; }
+      .lsub { font: 500 10.5px Consolas, 'Courier New', monospace; fill: #e0f2fe; }
+      .step { font: 600 11.5px 'Segoe UI', system-ui, -apple-system, sans-serif; fill: #e2e8f0; }
+      .tag  { font: 700 11px 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="1038" height="450" rx="14" fill="url(#bg2)" stroke="#1e293b" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="28" y="38" class="h1">Single-Port Rotating Inline Auth &amp; Zero-Change Takeover Flow</text>
+  <text x="28" y="57" class="h2">How external sign-in completes securely on port 80 alone — with zero exposed auth port and zero direct-connect bypass</text>
+
+  <!-- Swimlane Headers -->
+  <!-- L1: External Visitor (x=126) -->
+  <rect x="36" y="74" width="180" height="44" rx="8" fill="#1e293b" stroke="#475569" stroke-width="1.3"/>
+  <text x="126" y="93" text-anchor="middle" class="lh">External Visitor</text>
+  <text x="126" y="109" text-anchor="middle" class="lsub" style="fill:#94a3b8">Browser / Client</text>
+
+  <!-- L2: WinDivert + Gateway (x=398) -->
+  <rect x="264" y="74" width="268" height="44" rx="8" fill="url(#gwHead)" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="398" y="93" text-anchor="middle" class="lh">WinDivert + Auth Gateway</text>
+  <text x="398" y="109" text-anchor="middle" class="lsub">Public Port 80 / 443 (Inline)</text>
+
+  <!-- L3: Internal Auth Service (x=686) -->
+  <rect x="558" y="74" width="256" height="44" rx="8" fill="#1e293b" stroke="#f59e0b" stroke-width="1.4"/>
+  <text x="686" y="93" text-anchor="middle" class="lh">Internal Auth Service</text>
+  <text x="686" y="109" text-anchor="middle" class="lsub" style="fill:#fde68a">127.0.0.1:&lt;random port&gt;</text>
+
+  <!-- L4: Original Site (x=924) -->
+  <rect x="840" y="74" width="168" height="44" rx="8" fill="#0f2922" stroke="#22c55e" stroke-width="1.4"/>
+  <text x="924" y="93" text-anchor="middle" class="lh">Original Site</text>
+  <text x="924" y="109" text-anchor="middle" class="lsub" style="fill:#86efac">127.0.0.1:8080</text>
+
+  <!-- Vertical Lifelines -->
+  <line x1="126" y1="118" x2="126" y2="356" stroke="#334155" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <line x1="398" y1="118" x2="398" y2="356" stroke="#0284c7" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <line x1="686" y1="118" x2="686" y2="356" stroke="#b45309" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <line x1="924" y1="118" x2="924" y2="356" stroke="#15803d" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+  <!-- Step 1: Visitor -> Gateway -->
+  <rect x="58" y="130" width="26" height="20" rx="10" fill="#0284c7"/>
+  <text x="71" y="144" text-anchor="middle" class="tag" fill="#fff">1</text>
+  <text x="262" y="142" text-anchor="middle" class="step">GET /app (no cookie)</text>
+  <line x1="128" y1="158" x2="394" y2="158" stroke="#38bdf8" stroke-width="2" marker-end="url(#aCyan)"/>
+  <text x="418" y="162" class="step" style="fill:#94a3b8">WinDivert rewrites dst port to shadow port (original site untouched)</text>
+
+  <!-- Step 2: Gateway -> Visitor -->
+  <rect x="58" y="176" width="26" height="20" rx="10" fill="#0284c7"/>
+  <text x="71" y="190" text-anchor="middle" class="tag" fill="#fff">2</text>
+  <line x1="394" y1="204" x2="130" y2="204" stroke="#38bdf8" stroke-width="2" marker-end="url(#aCyan)"/>
+  <text x="262" y="196" text-anchor="middle" class="step">302 + 5m pf_jump cookie</text>
+  <text x="418" y="200" class="step" style="fill:#cbd5e1">Redirect on same port 80 to /&lt;token&gt;/&lt;port&gt;/?next=... (IP-bound HMAC)</text>
+
+  <!-- Step 3: Visitor -> Gateway -> Internal Auth -->
+  <rect x="58" y="222" width="26" height="20" rx="10" fill="#d97706"/>
+  <text x="71" y="236" text-anchor="middle" class="tag" fill="#fff">3</text>
+  <line x1="128" y1="246" x2="394" y2="246" stroke="#38bdf8" stroke-width="2" marker-end="url(#aCyan)"/>
+  <text x="262" y="239" text-anchor="middle" class="step">Follow redirect (port 80)</text>
+  <line x1="400" y1="260" x2="682" y2="260" stroke="#fbbf24" stroke-width="2" marker-end="url(#aAmber)"/>
+  <rect x="418" y="244" width="240" height="14" fill="#0f172a"/>
+  <text x="538" y="254" text-anchor="middle" class="step">Inline proxy (pf_jump + route ACL)</text>
+
+  <!-- Step 4: Internal Auth -> Gateway -->
+  <rect x="58" y="272" width="26" height="20" rx="10" fill="#d97706"/>
+  <text x="71" y="286" text-anchor="middle" class="tag" fill="#fff">4</text>
+  <line x1="682" y1="296" x2="402" y2="296" stroke="#fbbf24" stroke-width="2" marker-end="url(#aAmber)"/>
+  <rect x="446" y="280" width="204" height="14" fill="#0f172a"/>
+  <text x="548" y="290" text-anchor="middle" class="step" style="fill:#fde68a">Validated -> Set session cookie</text>
+  <text x="702" y="300" class="step" style="fill:#94a3b8">Binds 127.0.0.1 exclusively</text>
+
+  <!-- Step 5: Gateway -> Original Site -->
+  <rect x="58" y="312" width="26" height="20" rx="10" fill="#16a34a"/>
+  <text x="71" y="326" text-anchor="middle" class="tag" fill="#fff">5</text>
+  <line x1="400" y1="332" x2="920" y2="332" stroke="#4ade80" stroke-width="2.2" marker-end="url(#aGreen)"/>
+  <rect x="454" y="316" width="362" height="14" fill="#0f172a"/>
+  <text x="635" y="326" text-anchor="middle" class="step" style="fill:#86efac">Valid cookie -> Reverse proxy to 127.0.0.1:8080 -> Response relayed intact</text>
+
+  <!-- Bottom Security & Rotation Callouts (generous vertical padding!) -->
+  <rect x="36" y="370" width="474" height="64" rx="9" fill="#0b2533" stroke="#0ea5e9" stroke-width="1.3"/>
+  <text x="54" y="392" class="tag" fill="#38bdf8">30-MINUTE DUAL ROTATION</text>
+  <text x="54" y="411" class="step" style="fill:#cbd5e1">Random loopback port + high-entropy token rotate together</text>
+  <text x="54" y="427" style="font: 400 10.5px 'Segoe UI', sans-serif; fill:#94a3b8">Previous (port, token) stays valid 60s so in-flight logins never drop</text>
+
+  <rect x="530" y="370" width="478" height="64" rx="9" fill="#2b1218" stroke="#ef4444" stroke-width="1.3"/>
+  <text x="548" y="392" class="tag" fill="#f87171">ZERO-FINGERPRINT 404 DEFENSE</text>
+  <text x="548" y="411" class="step" style="fill:#cbd5e1">Direct auth URL without pf_jump cookie, or invalid/expired link</text>
+  <text x="548" y="427" style="font: 400 10.5px 'Segoe UI', sans-serif; fill:#94a3b8">Returns a plain 404 Not Found with zero product fingerprint</text>
+</svg>

@@ -19,6 +19,10 @@ It sits in front of any number of local web services — any ports, HTTP and HTT
 
 One account database, one admin console, one login gate for everything you manage — running comfortably on low-spec Windows hosts with zero external runtime dependencies.
 
+![PortFleet Architecture — Zero-Change Gateway Auth and TCP Relay](docs/images/architecture.svg)
+
+![PortFleet Relay Server Console — Online Clients, Isolated Logs, and Visitor/Traffic Curves](docs/images/console-relay-server.png)
+
 ## Features
 
 ### Network-layer takeover
@@ -77,6 +81,10 @@ One account database, one admin console, one login gate for everything you manag
 - One-click updates with a confirm banner (see **Auto update**); dismissing a failure banner clears the persisted error state so it never reappears on subsequent polls
 - Every page is an **independent `.html` file** — no HTML embedded in code
 
+![PortFleet Runtime Status Console — Unified Gateway and Relay Overview](docs/images/console-status.png)
+
+![PortFleet Mapping Client Console — Connection Settings, Rules, Split Logs, and Curves](docs/images/console-relay-client.png)
+
 ### Access & audit log
 
 Everything a user or an admin does lands in one JSONL trail at `logs\access-YYYY-MM-DD.log` (server-local timestamps in the form `UTC+8 2026-12-12 00:15:42`, one JSON object per line):
@@ -127,6 +135,8 @@ Heartbeat polling is not logged. Takeover-port files rotate by day (`logs\access
 - A verified swap with health checks (`/ping` + version metadata); a failed update **rolls back** to the previous version automatically
 
 ## How it works
+
+![PortFleet Single-Port Rotating Inline Auth and Zero-Change Takeover Flow](docs/images/inline-auth-flow.svg)
 
 ```
 external client

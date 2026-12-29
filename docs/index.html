@@ -80,6 +80,27 @@
   .card h3 { font-size: 17px; margin-bottom: 6px; }
   .card p { color: var(--muted); font-size: 14.5px; }
 
+  /* architecture & console figures */
+  .figure-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 16px; margin-top: 28px; text-align: center;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .28);
+  }
+  .figure-card img { width: 100%; height: auto; display: block; border-radius: 10px; }
+  .figure-cap { color: var(--muted); font-size: 13.5px; margin-top: 12px; }
+  .preview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; align-items: start; }
+  .preview-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 18px; text-align: center; box-shadow: 0 12px 32px rgba(0, 0, 0, .28);
+  }
+  .preview-card h3 { font-size: 16.5px; margin-bottom: 4px; text-align: left; }
+  .preview-card p { color: var(--muted); font-size: 13.5px; margin-bottom: 14px; text-align: left; }
+  .preview-card img {
+    width: 100%; height: auto; display: block; border-radius: 10px;
+    border: 1px solid #1e293b; transition: transform .2s;
+  }
+  .preview-card a:hover img { transform: translateY(-2px); }
+
   /* steps */
   .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
   .step { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 24px; }
@@ -147,6 +168,7 @@
     <a class="logo" href="#"><img src="logo.png" alt="" class="logo-img">PortFleet</a>
     <nav>
       <a href="#features">Features</a>
+      <a href="#preview">Preview</a>
       <a href="#download">Download</a>
       <a href="#quickstart">Quick Start</a>
       <a href="#security">Security</a>
@@ -188,6 +210,12 @@
       <div class="card"><div class="ic">🔌</div><h3>3. TCP Relay + Login Gate in One EXE</h3><p>Built-in relay server and mapping client bridge remote TCP/Web services across networks. Forward SSH, RDP, or databases transparently as raw TCP — or bridge remote internal web apps straight behind PortFleet's unified login gate, user ACLs, HTTPS certificates, and real visitor IP propagation.</p></div>
       <div class="card"><div class="ic">🧭</div><h3>4. Per-Port Reach Control &amp; Isolated Audit Logs</h3><p>Control <code>Local</code> / <code>LAN</code> / <code>Internet</code> reachability independently for every managed port, relay control port, and mapped port alongside a network-layer global firewall. Takeover access logs, relay runtime logs, and relay visitor logs stay completely separate — and clearing the UI view never deletes local archives.</p></div>
     </div>
+    <div class="figure-card">
+      <a href="images/architecture.svg" target="_blank" rel="noopener">
+        <img src="images/architecture.svg" alt="PortFleet Architecture — Zero-Change Gateway Auth and TCP Relay" loading="lazy">
+      </a>
+      <div class="figure-cap">Unified architecture: zero-change network-layer takeover, single-port rotating inline auth, and built-in TCP/Web relay in a single EXE.</div>
+    </div>
   </div>
 </section>
 
@@ -209,7 +237,37 @@
   </div>
 </section>
 
-<section id="download" class="alt">
+<section id="preview" class="alt">
+  <div class="wrap">
+    <h2>Console Preview</h2>
+    <p class="lead">Self-contained dark-themed web admin console (English &amp; Simplified Chinese) with live status overview, split runtime/visitor logs, and built-in visitor &amp; traffic curves.</p>
+    <div class="preview-grid">
+      <div class="preview-card">
+        <h3>Relay Server — Online Clients, Logs &amp; Curves</h3>
+        <p>Live online relay clients, isolated runtime/visitor logs, and hourly/daily Online Visitors &amp; Traffic curves.</p>
+        <a href="images/console-relay-server.png" target="_blank" rel="noopener">
+          <img src="images/console-relay-server.png" alt="PortFleet Relay Server Console" loading="lazy">
+        </a>
+      </div>
+      <div class="preview-card">
+        <h3>Runtime Status — Unified Gateway Overview</h3>
+        <p>Five-card status rows for inline rotating auth, gateway/driver health, relay server/clients, and live traffic curves.</p>
+        <a href="images/console-status.png" target="_blank" rel="noopener">
+          <img src="images/console-status.png" alt="PortFleet Runtime Status Console" loading="lazy">
+        </a>
+      </div>
+    </div>
+    <div class="preview-card" style="max-width:760px;margin:22px auto 0">
+      <h3>Mapping Client — Rules, Visitor IP Injection &amp; Split Logs</h3>
+      <p>Encrypted TLS connection settings, per-rule Visitor IP Injection (HTTP X-Real-Ip/XFF or PROXY Protocol v2), split runtime/visitor logs, and injected-aware UV/traffic curves.</p>
+      <a href="images/console-relay-client.png" target="_blank" rel="noopener">
+        <img src="images/console-relay-client.png" alt="PortFleet Mapping Client Console" loading="lazy">
+      </a>
+    </div>
+  </div>
+</section>
+
+<section id="download">
   <div class="wrap">
     <h2>Download</h2>
     <p class="lead">Single file for Windows x64 — download, double-click, accept UAC. Verify the SHA-256 checksum shown at the top of this page.</p>
@@ -256,11 +314,17 @@
       <div class="card"><div class="ic">🛡️</div><h3>Network-Layer Reach &amp; Firewall</h3><p>Every managed port, relay control port, and mapped port enforces its own <code>Local</code> / <code>LAN</code> / <code>Internet</code> policy behind a global IPv4/IPv6 firewall (blacklist or whitelist) applied silently before authentication.</p></div>
       <div class="card"><div class="ic">🍪</div><h3>Strong Credentials &amp; Single Session</h3><p>PBKDF2-SHA256 password and relay-token storage, login and control-port brute-force throttling, forced password change on first login, and host-scoped single-session cookies that disconnect immediately when all tabs close.</p></div>
     </div>
+    <div class="figure-card">
+      <a href="images/inline-auth-flow.svg" target="_blank" rel="noopener">
+        <img src="images/inline-auth-flow.svg" alt="PortFleet Single-Port Rotating Inline Auth Flow" loading="lazy">
+      </a>
+      <div class="figure-cap">Single-port rotating inline auth sequence: complete sign-in on port 80 alone with 30-minute port/token rotation and plain 404 on direct or invalid links.</div>
+    </div>
   </div>
 </section>
 
 
-<section id="changelog" class="alt">
+<section id="changelog">
   <div class="wrap">
     <h2>Changelog</h2>
     <p class="lead">Full history on <a href="https://github.com/FatFatYoung/PortFleet/releases" target="_blank" rel="noopener">GitHub Releases</a>.</p>
