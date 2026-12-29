@@ -38,9 +38,11 @@ One account database, one admin console, one login gate for everything you manag
   - **Raw TCP relay**: transparent user-space TCP forwarding for SSH, RDP, databases, HTTP, and arbitrary TCP services without driver intervention (with per-port reach policy, global firewall, and visitor IP lists enforced before forwarding)
   - **Web sign-in gate**: bridges an HTTP/HTTPS relayed port directly through PortFleet's unified login gate, inline auth takeover, per-user port ACL, TLS certificates, and access log
 - **Built-in mapping client** (disabled by default): connects out to a remote relay server over TCP/TLS with a single-flight reconnect state machine (30 s initial connect timeout, 10 s reconnect timeout, 15 s retry interval, 35 s `BUSY` backoff, stop on `DENIED`), bidirectional heartbeat (`PING`/`PONG`) diagnostic ring, live rule updates, and optional real visitor IP injection (`X-Real-Ip` / `X-Forwarded-For` for HTTP, or HAProxy PROXY Protocol v2) when negotiated with a v2 relay server
-- **Isolated daily relay logs with history-safe UI clear**:
-  - Server runtime logs (`logs\relay-server-YYYY-MM-DD.log`) and client connection logs (`logs\relay-client-YYYY-MM-DD.log`) rotate by day with bilingual Chinese/English messages aligned with the v1 protocol
-  - Relay server visitor logs are stored separately in `logs\relay-visitors-YYYY-MM-DD.log` (completely isolated from takeover-port `access-YYYY-MM-DD.log`), split into Allowed and Blocked records, and include a zero-intrusion incremental HTTP/1.x request parser (`HttpRequestStreamParser`) that captures every page view and API operation across persistent Keep-Alive connections (including `Content-Length` and chunked bodies)
+- **Isolated daily relay logs & visitor/traffic curves with history-safe UI clear**:
+  - Relay server runtime logs (`logs\relay-server-YYYY-MM-DD.log`) and client runtime logs (`logs\relay-client-YYYY-MM-DD.log`) rotate by day with bilingual Chinese/English messages aligned with the v1 protocol, completely separated from per-visitor traffic
+  - Relay server visitor logs (`logs\relay-visitors-YYYY-MM-DD.log`, completely isolated from takeover-port `access-YYYY-MM-DD.log`) split into Allowed and Blocked records and include a zero-intrusion incremental HTTP/1.x request parser (`HttpRequestStreamParser`) that captures every page view and API operation across persistent Keep-Alive connections (including `Content-Length` and chunked bodies)
+  - Mapping client visitor logs (`logs\relay-client-visitors-YYYY-MM-DD.log`) rotate by day in their own isolated JSONL file across all mapping rules (tagged with injection mode `none` / `http` / `proxy_v2` and real visitor IP / HTTP request metadata)
+  - Both **Relay Server** and **Mapping Client** include dark-themed **Online Visitors** and **Traffic** curves below their respective log panels with preset ranges (Today / Yesterday / 7d / 30d / 90d), dual-month date pickers, and single-day hourly drill-down (Relay Server counts allowed relay visitor records; Mapping Client counts visitor UV across rules with Visitor IP Injection enabled and traffic hits across all mapping rules)
   - Clicking **Clear** in the admin console clears only the current UI display view using a view cursor — local archived daily log files on disk are never deleted or truncated
 
 ### Firewall — blacklist / whitelist
@@ -68,8 +70,8 @@ One account database, one admin console, one login gate for everything you manag
 - **Five tabs** (Status / Ports / Port Mapping / Users / Firewall) — visitor & page-view traffic curves with a date-range picker (single-day queries drill down to hourly buckets) and a monthly calendar; the console speaks **English and Simplified Chinese**
 - **Status tab** displays three aligned five-card rows covering admin/auth/rotation/session settings, managed ports/users/online counts/components, and relay server / online relay clients / active relay streams / mapping client / active mapped streams
 - **Port Mapping tab** uses a two-level sub-navigation (**Relay Server** and **Mapping Client**):
-  - **Relay Server**: top control bar (Start/Stop server), four management subtabs (Online Clients / Client Management / Mapped Ports / Server Settings), and a full-width bottom log panel switching between **Runtime Log** and **Visitor Log** (Allowed / Blocked subtabs + date picker)
-  - **Mapping Client**: top control bar (Connect/Disconnect, Reconnect, Clear log), upper split layout (Connection Settings on the left, Mapping Rules on the right), and a full-width bottom **Connection Log** panel with date picker
+  - **Relay Server**: top control bar (Start/Stop server), four management subtabs (Online Clients / Client Management / Mapped Ports / Server Settings), a full-width bottom log panel switching between **Runtime Log** and **Visitor Log** (Allowed / Blocked subtabs + date picker), and **Online Visitors** / **Traffic** curves below the log panel
+  - **Mapping Client**: top control bar (Connect/Disconnect, Reconnect, Clear log), upper split layout (Connection Settings on the left, Mapping Rules on the right), a full-width bottom log panel switching between **Runtime Log** and **Visitor Log** with date pickers, and **Online Visitors** (rules with Visitor IP Injection enabled) / **Traffic** (all mapping rules) curves below the log panel
 - Change the admin password; monitor gateway / redirector / auth-page / relay status
 - **Per-user online status** (green/red dot) and a "Users online" stat; closing all of a user's tabs disconnects that session immediately (re-verification required)
 - One-click updates with a confirm banner (see **Auto update**); dismissing a failure banner clears the persisted error state so it never reappears on subsequent polls
@@ -85,7 +87,7 @@ Everything a user or an admin does lands in one JSONL trail at `logs\access-YYYY
 - **`admin`** rows — who did what in the admin console: port add/del (incl. ACL revocation), user add/del, password resets and changes, ACL changes, forced sign-outs, config changes, auth-page rotations, update installs and console logins (`action`, `target`, `ok`, `reason`)
 - **`firewall`** rows — visitors dropped by the global firewall: `mode`, `listed` (matched the list or not), `ip`, `port`, with the same `client_ip` / `lan_ip` / `public_ip` fields (`xff` / `real_ip` stay empty — the network layer sees no proxy headers); one row per source+port per minute, retransmits don't spam the log
 
-Heartbeat polling is not logged. Takeover-port files rotate by day (`logs\access-YYYY-MM-DD.log`) and never mix in relay server records. Relay server runtime logs (`logs\relay-server-YYYY-MM-DD.log`), relay visitor logs (`logs\relay-visitors-YYYY-MM-DD.log`), and relay client connection logs (`logs\relay-client-YYYY-MM-DD.log`) each rotate by day in their own isolated files; nothing leaves the machine.
+Heartbeat polling is not logged. Takeover-port files rotate by day (`logs\access-YYYY-MM-DD.log`) and never mix in relay server records. Relay server runtime logs (`logs\relay-server-YYYY-MM-DD.log`), relay server visitor logs (`logs\relay-visitors-YYYY-MM-DD.log`), relay client runtime logs (`logs\relay-client-YYYY-MM-DD.log`), and relay client visitor logs (`logs\relay-client-visitors-YYYY-MM-DD.log`) each rotate by day in their own isolated files; nothing leaves the machine.
 
 ### Rotating inline-proxied auth page
 
@@ -233,13 +235,18 @@ Reach mode (default `local`, set at install): who can open the console at all �
 | POST | `/api/admin/config` | `{"admin_port", …}` | Edit settings; `admin_port` changes are hot-applied with conflict rollback |
 | POST | `/api/admin/admin-mode` | `{"mode": "local"\|"lan"\|"internet"}` | Set who can reach the admin console; saved changes hot-apply (listener rebinds) |
 | POST | `/api/admin/firewall` | `{"mode", "ips"}` | Global visitor firewall: `off` / `blacklist` / `whitelist` + IP/CIDR list (audited as `firewall_set`) |
+| GET | `/api/admin/traffic` | `?start=YYYY-MM-DD&end=YYYY-MM-DD` | Aggregate takeover-port online visitors (UV) and traffic hits by hour (single day) or day (range) |
 | POST | `/api/admin/relay-server` | `{"action": "save"\|"toggle"\|"kick"\|"clear_logs", …}` | Configure, toggle, kick relay clients, or clear relay server runtime log ring (hot-reloaded) |
 | POST | `/api/admin/relay-clients` | `{"action": "add"\|"reset_token"\|"toggle"\|"del", "client_id", …}` | Manage relay client credentials (PBKDF2-SHA256 stored in SQLite; deletion requires admin password confirmation) |
 | POST | `/api/admin/relay-port-policy` | `{"client_id", "public_port", "proto", "reach_mode", …}` | Set per-relayed-port forwarding mode (`tcp` or `web_auth`), reach mode (`intranet`/`lan`/`internet`), auth, and visitor IP lists |
 | POST | `/api/admin/relay-client` | `{"action": "save"\|"toggle"\|"rule_add"\|"rule_del"\|"reconnect"\|"clear_logs", …}` | Configure mapping client connection, TLS, and local-to-remote port mapping rules |
-| GET | `/api/admin/relay-logs` | `?target=server\|client&date=YYYY-MM-DD&lines=400` | Read daily archived relay runtime or client connection logs |
+| GET | `/api/admin/relay-logs` | `?target=server\|client&date=YYYY-MM-DD&lines=400` | Read daily archived relay server or relay client runtime logs |
 | GET | `/api/admin/relay-visitors` | `?date=YYYY-MM-DD&lines=500` | Read isolated daily relay server visitor logs (split into allowed and blocked records) |
-| POST | `/api/admin/relay-visitors-clear` | `{"date": "YYYY-MM-DD"}` | Record UI display clear event without deleting local archived visitor logs |
+| POST | `/api/admin/relay-visitors-clear` | `{"date": "YYYY-MM-DD"}` | Record UI display clear event without deleting local archived relay server visitor logs |
+| GET | `/api/admin/relay-traffic` | `?start=YYYY-MM-DD&end=YYYY-MM-DD` | Aggregate relay server allowed online visitors (UV) and traffic hits by hour or day |
+| GET | `/api/admin/relay-client-visitors` | `?date=YYYY-MM-DD&lines=500` | Read isolated daily mapping client visitor logs (JSONL) |
+| POST | `/api/admin/relay-client-visitors-clear` | `{"date": "YYYY-MM-DD"}` | Record UI display clear event without deleting local archived relay client visitor logs |
+| GET | `/api/admin/relay-client-traffic` | `?start=YYYY-MM-DD&end=YYYY-MM-DD` | Aggregate mapping client online visitors (UV, injected rules only) and traffic hits (all mapping rules) by hour or day |
 | POST | `/api/admin/update-check` | — | Check the GitHub Releases feed for a new version |
 | POST | `/api/admin/update-run` | — | Download + verify (`asset.digest`) + install the update after confirmation |
 | POST | `/api/admin/update-dismiss` | `{"version"}` | Dismiss and clear a persisted update failure banner state |
@@ -368,9 +375,20 @@ The web UI is self-contained: no CDN, no external fonts, no analytics, no third-
 
 **2.0.0.1 (Latest)**
 
+**New features**
+
+- Relay Server **Online Visitors** and **Traffic** curves placed below the Relay Server log panel, backed by `/api/admin/relay-traffic` reading isolated daily `logs\relay-visitors-YYYY-MM-DD.log` allowed records with preset date ranges, dual-month date pickers, and single-day 24-hour drill-down.
+- Mapping Client **Visitor Log** (`logs\relay-client-visitors-YYYY-MM-DD.log`) and **Online Visitors** / **Traffic** curves placed below the Mapping Client log panel, backed by `/api/admin/relay-client-visitors`, `/api/admin/relay-client-visitors-clear`, and `/api/admin/relay-client-traffic` (visitor UV counts rules with Visitor IP Injection enabled — HTTP headers or PROXY Protocol v2; traffic hits count all mapping rules).
+
+**Improvements**
+
+- Mapping Client runtime logs (`logs\relay-client-YYYY-MM-DD.log`) and visitor logs (`logs\relay-client-visitors-YYYY-MM-DD.log`) are cleanly separated on disk and in the admin UI, splitting the Mapping Client bottom log panel into **Runtime Log** and **Visitor Log** subtabs with independent date pickers and history-safe UI clear cursors.
+- Mapping Client runtime and visitor records now include real visitor IP, source port, relayed port, and HTTP request metadata when connected to a v2 relay server.
+
 **Fixes**
 
-- Relay Server **Online Clients** table now populates connected relay clients properly instead of always showing an empty list (`/api/admin/state` now includes `relay_server_status.online_clients` and aligns live counters with heartbeat status).
+- Relay Server **Online Clients** table now populates connected relay clients properly instead of always showing an empty list (`/api/admin/state` now returns `relay_server_status.online_clients` and aligns live counters with heartbeat status).
+- Eliminated duplicate visitor log entries on `proxy_v2` injected streams and returned HTTP `400` on invalid date parameters to traffic endpoints.
 
 **2.0.0.0**
 
