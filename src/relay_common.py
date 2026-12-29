@@ -196,6 +196,52 @@ def list_relay_visitor_dates():
     return sorted(found, reverse=True)
 
 
+def list_relay_client_visitor_dates():
+    """Return sorted (newest-first) list of available YYYY-MM-DD dates for relay client visitor logs."""
+    import re
+    today = time.strftime('%Y-%m-%d')
+    found = set([today])
+    try:
+        if os.path.isdir(LOG_DIR):
+            pat = re.compile(r'^relay-client-visitors-(\d{4}-\d{2}-\d{2})\.log$')
+            for fn in os.listdir(LOG_DIR):
+                m = pat.match(fn)
+                if m:
+                    found.add(m.group(1))
+    except Exception:
+        pass
+    return sorted(found, reverse=True)
+
+
+def read_relay_client_visitor_logs(date_str='', max_lines=500):
+    """Read daily relay client visitor records (JSONL) for date_str (YYYY-MM-DD)."""
+    import re
+    day = str(date_str or '').strip() or time.strftime('%Y-%m-%d')
+    if not re.match(r'^\d{4}-\d{2}-\d{2}$', day):
+        return day, []
+    path = relay_client_visitor_log_path(day)
+    if not os.path.isfile(path):
+        return day, []
+    records = []
+    try:
+        with open(path, 'r', encoding='utf-8', errors='replace') as f:
+            for raw in f:
+                line = raw.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except Exception:
+                    continue
+                if isinstance(obj, dict):
+                    records.append(obj)
+        if max_lines and len(records) > max_lines:
+            records = records[-max_lines:]
+    except Exception:
+        pass
+    return day, records
+
+
 def read_relay_visitor_logs(date_str='', max_lines=500):
     """Read daily relay visitor logs and split into allowed / blocked lists with counts."""
     import re

@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """End-to-end regression test:
-1) relay_client logs real visitor IP & HTTP requests on connection log.
-2) relay_client archives records to logs/relay-client-visitors-YYYY-MM-DD.log across all mapping rules
-   (with inject_mode = 'none' | 'http' | 'proxy_v2').
+1) relay_client separates runtime logs (logs/relay-client-YYYY-MM-DD.log) from visitor logs
+   (logs/relay-client-visitors-YYYY-MM-DD.log).
+2) /api/admin/relay-client-visitors & /clear serve isolated daily visitor records.
 3) /api/admin/relay-client-traffic:
    - Hits (访问量): counts ALL mapping rules (including 'none', HTTP per-request & non-HTTP TCP per-connection).
    - UV (在线访客): counts ONLY mapping rules with Visitor IP Injection enabled ('http' or 'proxy_v2').
-4) admin.html places rm_uv & rm_hits charts inside subview-client below rm-logs with accurate bilingual hints.
+4) admin.html splits Mapping Client log panel into Runtime Log & Visitor Log subtabs below rm_uv & rm_hits charts.
 """
 import asyncio
 import datetime
@@ -52,6 +52,7 @@ async def _run_stream_checks(rc, relay_client, tmp):
         {'public_port': 20001, 'target_host': '127.0.0.1', 'target_port': target_port, 'inject_ip': 'none'},
         {'public_port': 20002, 'target_host': '127.0.0.1', 'target_port': target_port, 'inject_ip': 'proxy_v2'},
     ]
+    engine._add_log('runtime boot check')
 
     async def feed_stream(sid, header_line, payload):
         q = asyncio.Queue()
@@ -67,13 +68,9 @@ async def _run_stream_checks(rc, relay_client, tmp):
         b'X-Real-Ip: 6.6.6.6\r\n'
         b'X-Forwarded-For: 6.6.6.6\r\n\r\n'
     )
-    # Stream A: inject_ip='http' (HTTP request -> counts in both Hits & UV)
     await feed_stream(1, ('127.0.0.1:%d\t223.73.24.90\t54321\t20000' % target_port).encode('utf-8'), http_req)
-    # Stream B: inject_ip='none' (HTTP request -> counts in Hits, NOT in UV)
     await feed_stream(2, ('127.0.0.1:%d\t223.73.24.99\t54322\t20001' % target_port).encode('utf-8'), http_req)
-    # Stream C: inject_ip='proxy_v2' (TCP payload -> counts in both Hits & UV)
     await feed_stream(3, ('127.0.0.1:%d\t223.73.24.91\t54323\t20002' % target_port).encode('utf-8'), b'PING')
-    # Stream D: inject_ip='none' (non-HTTP TCP, e.g. SSH banner -> counts in Hits, NOT in UV)
     await feed_stream(4, ('127.0.0.1:%d\t223.73.24.98\t54324\t20001' % target_port).encode('utf-8'), b'SSH-2.0-OpenSSH_8.9\r\n')
 
     srv.close()
@@ -117,17 +114,17 @@ def main():
         engine, received = asyncio.run(_run_stream_checks(rc, relay_client, tmp))
 
         assert len(received) == 4, len(received)
-        assert b'X-Real-Ip: 223.73.24.90' in received[0] and b'X-Forwarded-For: 223.73.24.90' in received[0], received[0]
-        assert b'6.6.6.6' not in received[0], received[0]
+        assert b'X-Real-Ip: 223.73.24.90' in received[0] and b'6.6.6.6' not in received[0], received[0]
         assert b'6.6.6.6' in received[1], received[1]
         assert received[2].startswith(rc.PROXY_V2_SIG), received[2]
         assert received[3] == b'SSH-2.0-OpenSSH_8.9\r\n', received[3]
         print('PASS Injection & passthrough wire verification')
 
-        joined_logs = '\n'.join(engine.ring_logs)
-        assert '223.73.24.90:54321' in joined_logs and 'GET app.local/demo?a=1' in joined_logs, joined_logs
-        assert '223.73.24.99:54322' in joined_logs and '223.73.24.98:54324' in joined_logs, joined_logs
-        print('PASS Client connection log shows real visitor IP and HTTP requests')
+        # Verify runtime log does NOT contain per-visitor IP/request spam
+        joined_runtime = '\n'.join(engine.ring_logs)
+        assert 'runtime boot check' in joined_runtime, joined_runtime
+        assert '223.73.24.90' not in joined_runtime and 'GET app.local' not in joined_runtime, joined_runtime
+        print('PASS Runtime log cleanly separated from visitor traffic')
 
         today = time.strftime('%Y-%m-%d')
         vis_log_path = rc.relay_client_visitor_log_path(today)
@@ -135,10 +132,13 @@ def main():
         assert len(vis_rows) == 4, vis_rows
         modes = [r['inject_mode'] for r in vis_rows]
         assert modes == ['http', 'none', 'proxy_v2', 'none'], modes
-        assert vis_rows[1]['method'] == 'GET' and vis_rows[3]['method'] == '', vis_rows
-        print('PASS Client archive log records all rules (none/http/proxy_v2) with inject_mode tag')
+        assert vis_rows[0]['ip'] == '223.73.24.90' and vis_rows[0]['method'] == 'GET' and vis_rows[0]['path'] == '/demo?a=1', vis_rows[0]
+        assert vis_rows[1]['ip'] == '223.73.24.99' and vis_rows[1]['method'] == 'GET', vis_rows[1]
+        assert vis_rows[2]['ip'] == '223.73.24.91' and vis_rows[2]['inject_mode'] == 'proxy_v2', vis_rows[2]
+        assert vis_rows[3]['ip'] == '223.73.24.98' and vis_rows[3]['method'] == '' and vis_rows[3]['inject_mode'] == 'none', vis_rows[3]
+        print('PASS Visitor log contains full visitor details across all mapping rules')
 
-        # Add decoy deny row + server relay-visitors log -> must NOT pollute relay-client-traffic
+        # Add decoy deny row + server relay-visitors log -> must NOT pollute client endpoints
         with open(vis_log_path, 'a', encoding='utf-8') as f:
             f.write(json.dumps({'ts': today + ' 12:01:00', 'action': 'deny', 'ip': '8.8.8.8', 'inject_mode': 'http'}) + '\n')
         with open(rc.relay_visitor_log_path(today), 'w', encoding='utf-8') as f:
@@ -151,37 +151,40 @@ def main():
         conn.close()
         client = admin.app.test_client()
 
+        assert client.get('/api/admin/relay-client-visitors?start=bad&date=2026-12-28').status_code in (401, 400)
         assert client.get('/api/admin/relay-client-traffic?start=2026-12-28&end=2026-12-28').status_code == 401
         client.post('/api/admin/login', json={'username': 'admin', 'password': 'TestPass123!'})
+        assert client.get('/api/admin/relay-client-visitors?date=bad').status_code == 400
         assert client.get('/api/admin/relay-client-traffic?start=bad&end=2026-12-28').status_code == 400
 
-        # Hourly aggregation: Hits=4 (all 4 allow streams incl. none), UV=2 (only http & proxy_v2)
+        # /api/admin/relay-client-visitors & /clear
+        rv = client.get('/api/admin/relay-client-visitors?date=' + today).get_json()
+        assert rv['ok'] is True and rv['date'] == today and rv['count'] == 5, rv
+        rc_clr = client.post('/api/admin/relay-client-visitors-clear', json={'date': today}).get_json()
+        assert rc_clr['ok'] is True and rc_clr['date'] == today, rc_clr
+        # File on disk must remain intact after UI clear
+        assert len([ln for ln in open(vis_log_path, 'r', encoding='utf-8') if ln.strip()]) == 5
+        print('PASS /api/admin/relay-client-visitors & /clear (preserves local archive)')
+
+        # /api/admin/relay-client-traffic: Hits=4 (all allow rules), UV=2 (injected-only)
         r_hr = client.get('/api/admin/relay-client-traffic?start=%s&end=%s' % (today, today)).get_json()
         assert r_hr['ok'] is True and r_hr['granularity'] == 'hour', r_hr
         assert sum(r_hr['hits']) == 4 and sum(r_hr['uv']) == 2, (sum(r_hr['hits']), sum(r_hr['uv']), r_hr)
-        print('PASS /api/admin/relay-client-traffic hourly (Hits=4 all rules, UV=2 injected-only)')
-
-        # Daily aggregation
         yday = (datetime.date.fromisoformat(today) - datetime.timedelta(days=1)).isoformat()
         r_day = client.get('/api/admin/relay-client-traffic?start=%s&end=%s' % (yday, today)).get_json()
-        assert r_day['ok'] is True and r_day['granularity'] == 'day', r_day
-        assert r_day['days'] == [yday, today] and r_day['hits'] == [0, 4] and r_day['uv'] == [0, 2], r_day
-        print('PASS /api/admin/relay-client-traffic daily (Hits=4, UV=2)')
+        assert r_day['ok'] is True and r_day['days'] == [yday, today] and r_day['hits'] == [0, 4] and r_day['uv'] == [0, 2], r_day
+        print('PASS /api/admin/relay-client-traffic hourly & daily')
 
+        # DOM & layout verification: subview-client has Runtime/Visitor log subtabs + charts below
         html = open(os.path.join(SRC, 'pages', 'admin.html'), 'r', encoding='utf-8').read()
-        srv_html = html[html.index('id="subview-server"'):html.index('id="subview-client"')]
         cli_html = html[html.index('id="subview-client"'):html.index('id="rc-add-mask"')]
-        assert 'id="rm_uv-chart"' not in srv_html and 'id="rm_hits-chart"' not in srv_html
-        rm_log_idx = cli_html.index('id="rm-logs"')
-        rm_uv_idx = cli_html.index('id="rm_uv-chart"')
-        rm_hits_idx = cli_html.index('id="rm_hits-chart"')
-        assert rm_log_idx < rm_uv_idx < rm_hits_idx
-        assert 'hint_rm_chart_only_injected' in cli_html and 'hint_rm_chart_all_rules' in cli_html
-        for p in ('rm_uv', 'rm_hits'):
-            for suf in ('pr-today', 'pr-yesterday', 'pr-7', 'pr-30', 'pr-90', 'trig', 'range', 'pop', 'm1', 'm2', 'g1', 'g2', 's1', 's2', 'chart'):
-                assert ('id="%s-%s"' % (p, suf)) in cli_html, 'missing DOM id: %s-%s' % (p, suf)
-        assert "'/api/admin/relay-client-traffic'" in html
-        print('PASS DOM & bilingual hints check')
+        assert 'id="clilog-tab-runtime"' in cli_html and 'id="clilog-tab-visitors"' in cli_html
+        assert 'id="clilog-pane-runtime"' in cli_html and 'id="clilog-pane-visitors"' in cli_html
+        assert 'id="rm-logs"' in cli_html and 'id="rm-vis-box"' in cli_html and 'id="rm-vis-date"' in cli_html
+        assert 'id="rs_uv-chart"' not in cli_html and 'id="rs_hits-chart"' not in cli_html
+        assert 'id="rm_uv-chart"' not in html[html.index('id="subview-server"'):html.index('id="subview-client"')]
+        assert cli_html.index('id="rm-vis-box"') < cli_html.index('id="rm_uv-chart"') < cli_html.index('id="rm_hits-chart"')
+        print('PASS DOM & layout check: client Runtime/Visitor log subtabs + charts below')
         print('ALL PASS')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

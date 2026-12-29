@@ -898,21 +898,6 @@ class RelayClientEngine:
                 remote_pub_port = int(parts[3].strip())
 
             target_str = '%s:%d' % (target_host, target_port)
-            visitor_str = ''
-            if visitor_ip:
-                visitor_str = '%s:%d' % (visitor_ip, visitor_port) if visitor_port else visitor_ip
-                if remote_pub_port:
-                    self._add_log(self._t(
-                        'log_stream_open_visitor',
-                        stream_id=sid, visitor=visitor_str, pub_port=remote_pub_port, addr=target_str,
-                    ))
-                else:
-                    self._add_log(self._t(
-                        'log_stream_open_visitor_noport',
-                        stream_id=sid, visitor=visitor_str, addr=target_str,
-                    ))
-            else:
-                self._add_log(self._t('log_stream_open', stream_id=sid, addr=target_str))
 
             inject_mode = 'none'
             if remote_pub_port:
@@ -924,23 +909,20 @@ class RelayClientEngine:
                         break
 
             def _log_http_entry(ent, ent_ip=''):
-                v_disp = ent_ip or visitor_str or visitor_ip
-                if not v_disp:
-                    return
-                req_s = '%s %s%s' % (ent.get('method', ''), ent.get('host', ''), ent.get('path', ''))
-                if remote_pub_port:
-                    self._add_log(self._t(
-                        'log_stream_http_request',
-                        stream_id=sid, visitor=v_disp, pub_port=remote_pub_port, req=req_s,
-                    ))
-                else:
-                    self._add_log(self._t(
-                        'log_stream_http_request_noport',
-                        stream_id=sid, visitor=v_disp, req=req_s,
-                    ))
+                self._record_client_visitor(
+                    ip=ent.get('client_ip') or ent_ip or visitor_ip or 'unknown',
+                    port=visitor_port,
+                    public_port=remote_pub_port,
+                    target=target_str,
+                    inject_mode=inject_mode,
+                    method=ent.get('method', ''),
+                    host=ent.get('host', ''),
+                    path=ent.get('path', ''),
+                )
 
             local_reader, local_writer = await asyncio.open_connection(target_host, target_port)
             try:
+                proxy_v2_recorded = False
                 if inject_mode == 'proxy_v2' and visitor_ip:
                     sock = local_writer.get_extra_info('sockname')
                     dst_ip = policy.normalize_ip(sock[0]) if sock else '127.0.0.1'
@@ -953,6 +935,7 @@ class RelayClientEngine:
                             ip=visitor_ip, port=visitor_port, public_port=remote_pub_port,
                             target=target_str, inject_mode='proxy_v2',
                         )
+                        proxy_v2_recorded = True
 
                 http_first_pending = (inject_mode == 'http' and bool(visitor_ip))
                 http_inj_parser = (
@@ -980,17 +963,7 @@ class RelayClientEngine:
                                 local_writer.write(chunk)
                                 await local_writer.drain()
                                 for ent in entries:
-                                    _log_http_entry(ent, ent.get('client_ip') or visitor_str)
-                                    self._record_client_visitor(
-                                        ip=ent.get('client_ip') or visitor_ip,
-                                        port=visitor_port,
-                                        public_port=remote_pub_port,
-                                        target=target_str,
-                                        inject_mode='http',
-                                        method=ent.get('method', ''),
-                                        host=ent.get('host', ''),
-                                        path=ent.get('path', ''),
-                                    )
+                                    _log_http_entry(ent, ent.get('client_ip') or visitor_ip)
                             else:
                                 if none_http_parser is not None:
                                     entries = none_http_parser.feed(chunk)
@@ -998,17 +971,7 @@ class RelayClientEngine:
                                     await local_writer.drain()
                                     if entries:
                                         for ent in entries:
-                                            _log_http_entry(ent, ent.get('client_ip') or visitor_str)
-                                            self._record_client_visitor(
-                                                ip=visitor_ip or 'unknown',
-                                                port=visitor_port,
-                                                public_port=remote_pub_port,
-                                                target=target_str,
-                                                inject_mode='none',
-                                                method=ent.get('method', ''),
-                                                host=ent.get('host', ''),
-                                                path=ent.get('path', ''),
-                                            )
+                                            _log_http_entry(ent, ent.get('client_ip') or visitor_ip)
                                     elif none_first_chunk and not (none_http_parser.enabled and none_http_parser._buf):
                                         # Non-HTTP TCP connection (SSH/RDP/MySQL/etc.): count once on open
                                         self._record_client_visitor(
@@ -1022,10 +985,14 @@ class RelayClientEngine:
                                 else:
                                     if none_first_chunk:
                                         none_first_chunk = False
-                                        if visitor_ip:
-                                            hm, hh, hp = rc.parse_http_request_info(chunk)
-                                            if hm:
-                                                _log_http_entry({'method': hm, 'host': hh, 'path': hp}, visitor_str)
+                                        if not proxy_v2_recorded:
+                                            self._record_client_visitor(
+                                                ip=visitor_ip or 'unknown',
+                                                port=visitor_port,
+                                                public_port=remote_pub_port,
+                                                target=target_str,
+                                                inject_mode=inject_mode,
+                                            )
                                     local_writer.write(chunk)
                                     await local_writer.drain()
                     except asyncio.CancelledError:

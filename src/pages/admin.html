@@ -692,18 +692,39 @@
           </div>
         </div>
 
-        <!-- 下半区：通栏满宽连接日志 -->
+        <!-- 下半区：通栏满宽日志面板（运行日志 / 访客日志 标签切换，与中继服务端一致） -->
         <div class="panel">
           <div class="log-topbar">
-            <h2 style="margin:0" data-i18n="rm_logs_title">连接日志</h2>
-            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            <div class="log-tabs">
+              <a id="clilog-tab-runtime" class="on" onclick="showCliLogTab('runtime')" data-i18n="rs_logs_title">运行日志</a>
+              <a id="clilog-tab-visitors" onclick="showCliLogTab('visitors')" data-i18n="itab_visitors">访客日志</a>
+            </div>
+            <!-- 运行日志工具栏 -->
+            <div id="clilog-tools-runtime" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
               <input type="date" id="rm-log-date" onchange="onRelayLogDateChange('client')">
               <button class="ghost" style="padding:5px 10px;font-size:12px" onclick="setRelayLogToday('client')" data-i18n="btn_today">今天</button>
               <button class="ghost" style="padding:5px 10px;font-size:12px" onclick="loadRelayLogs('client')" data-i18n="btn_refresh">刷新</button>
               <button class="red" style="padding:5px 10px;font-size:12px" onclick="clearRelayClientLogs()" data-i18n="btn_clear_log">清空</button>
             </div>
+            <!-- 访客日志工具栏 -->
+            <div id="clilog-tools-visitors" style="display:none;gap:6px;align-items:center;flex-wrap:wrap">
+              <input type="date" id="rm-vis-date" onchange="onRelayClientVisDateChange()">
+              <button class="ghost" style="padding:5px 10px;font-size:12px" onclick="setRelayClientVisToday()" data-i18n="btn_today">今天</button>
+              <button class="ghost" style="padding:5px 10px;font-size:12px" onclick="loadRelayClientVisitors(true)" data-i18n="btn_refresh">刷新</button>
+              <button class="red" style="padding:5px 10px;font-size:12px" onclick="clearRelayClientVisitors()" data-i18n="btn_clear_log">清空</button>
+            </div>
           </div>
-          <pre id="rm-logs" class="bottom-log-box">-</pre>
+          <!-- 运行日志内容 -->
+          <div id="clilog-pane-runtime">
+            <pre id="rm-logs" class="bottom-log-box">-</pre>
+          </div>
+          <!-- 访客日志内容 -->
+          <div id="clilog-pane-visitors" style="display:none">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              <div style="font-size:13px;color:#cbd5e1" id="rm-vis-stats">-</div>
+            </div>
+            <div id="rm-vis-box" class="bottom-vis-box"></div>
+          </div>
         </div>
 
         <!-- 映射客户端日志下方：在线访客曲线图 + 访问量曲线图（仅统计已启用访客 IP 注入的规则） -->
@@ -968,6 +989,8 @@ const I18N = {
     'edit_policy': 'Edit policy', 'clear_policy': 'Clear policy', 'reset_token': 'Reset token', 'disconnect': 'Disconnect', 'disable': 'Disable', 'enable': 'Enable',
     'rm_enable': 'Auto-connect', 'ph_rm_host': 'IP or domain', 'ph_rm_port': '8024', 'ph_rm_id': 'Must match server', 'ph_rm_token': 'Leave empty to keep current',
     'rm_tls_insecure': 'Skip cert verify', 'ph_rm_ca': 'Optional (PEM)', 'rm_reconnect': 'Reconnect now', 'rm_logs_title': 'Connection Log',
+    'cli_vis_stats_fmt': 'Total visitor records: {n}', 'cli_vis_empty': 'No visitor records for this date',
+    'cli_vis_tag_none': '[No inject]', 'cli_vis_tag_http': '[HTTP header]', 'cli_vis_tag_proxy_v2': '[PROXY v2]', 'cli_vis_tcp': 'TCP',
     'hint_rm_chart_only_injected': 'Counts only mapping rules with Visitor IP Injection enabled (HTTP headers / PROXY Protocol v2).',
     'hint_rm_chart_all_rules': 'Counts traffic across all mapping rules (including rules without Visitor IP Injection).',
     'ph_rm_r_pub': 'Remote port', 'ph_rm_r_host': 'Target host', 'ph_rm_r_port': 'Target port',
@@ -1080,6 +1103,8 @@ const I18N = {
     'edit_policy': '编辑策略', 'clear_policy': '清除策略', 'reset_token': '重置 Token', 'disconnect': '断开', 'disable': '停用', 'enable': '启用',
     'rm_enable': '自动连接', 'ph_rm_host': 'IP 或域名', 'ph_rm_port': '8024', 'ph_rm_id': '与服务端一致', 'ph_rm_token': '留空保持原值',
     'rm_tls_insecure': '跳过证书校验', 'ph_rm_ca': '可选 (PEM)', 'rm_reconnect': '立即重连', 'rm_logs_title': '连接日志',
+    'cli_vis_stats_fmt': '访客记录数：{n}', 'cli_vis_empty': '当日暂无访客记录',
+    'cli_vis_tag_none': '[不注入]', 'cli_vis_tag_http': '[HTTP 头]', 'cli_vis_tag_proxy_v2': '[PROXY v2]', 'cli_vis_tcp': 'TCP 连接',
     'hint_rm_chart_only_injected': '仅统计已启用「访客 IP 注入」（HTTP 头 / PROXY Protocol v2）的映射规则。',
     'hint_rm_chart_all_rules': '统计全部映射规则的访问量（含未启用访客 IP 注入的规则）。',
     'ph_rm_r_pub': '远端端口', 'ph_rm_r_host': '目标主机', 'ph_rm_r_port': '目标端口',
@@ -1167,11 +1192,12 @@ function applyLang(lang) {
   document.querySelectorAll('.langsw a').forEach(el => el.style.display = el.getAttribute('data-l') === LANG ? 'none' : '');
   document.querySelectorAll('.langsw span').forEach(el => el.style.display = 'none');
   // 日期选择器里的固定文案
-  ['uv', 'hits'].forEach(p => {
+  ['uv', 'hits', 'rs_uv', 'rs_hits', 'rm_uv', 'rm_hits'].forEach(p => {
     const r = $('' + p + '-range'); if (r) r.textContent = dpText(p);
   });
   if (window._lastState) renderRelayViews(window._lastState, false);
   renderRelayVisitors();
+  renderRelayClientVisitors();
 }
 
 async function setLang(lang) {
@@ -1871,13 +1897,18 @@ let _rmInited = false;
 let _rsLogDate = '';
 let _rmLogDate = '';
 let _rsVisDate = '';
+let _rmVisDate = '';
 let _rsSrvLogTab = 'runtime';
+let _cliLogTab = 'runtime';
 let _rsVisSub = 'allowed';
 let _rsVisRawAllowed = [];
 let _rsVisRawBlocked = [];
 let _rsVisAllowed = [];
 let _rsVisBlocked = [];
 let _visClearCursor = {};
+let _cliVisRaw = [];
+let _cliVisShown = [];
+let _cliVisClearCursor = {};
 let _rsRawLogAll = null;
 let _rmRawLogAll = null;
 let _logClearCursor = { server: {}, client: {} };
@@ -1901,12 +1932,15 @@ function ensureLogDateInit() {
   if (!_rsLogDate) _rsLogDate = td;
   if (!_rmLogDate) _rmLogDate = td;
   if (!_rsVisDate) _rsVisDate = td;
+  if (!_rmVisDate) _rmVisDate = td;
   const ri = $('rs-log-date');
   if (ri && !ri.value) ri.value = _rsLogDate;
   const mi = $('rm-log-date');
   if (mi && !mi.value) mi.value = _rmLogDate;
   const vi = $('rs-vis-date');
   if (vi && !vi.value) vi.value = _rsVisDate;
+  const cvi = $('rm-vis-date');
+  if (cvi && !cvi.value) cvi.value = _rmVisDate;
 }
 
 function lineTsOf(ln) {
@@ -2049,6 +2083,18 @@ function showSrvLogTab(tab) {
   else loadRelayLogs('server');
 }
 
+function showCliLogTab(tab) {
+  _cliLogTab = tab === 'visitors' ? 'visitors' : 'runtime';
+  $('clilog-pane-runtime').style.display = _cliLogTab === 'runtime' ? '' : 'none';
+  $('clilog-pane-visitors').style.display = _cliLogTab === 'visitors' ? '' : 'none';
+  $('clilog-tools-runtime').style.display = _cliLogTab === 'runtime' ? 'flex' : 'none';
+  $('clilog-tools-visitors').style.display = _cliLogTab === 'visitors' ? 'flex' : 'none';
+  $('clilog-tab-runtime').className = _cliLogTab === 'runtime' ? 'on' : '';
+  $('clilog-tab-visitors').className = _cliLogTab === 'visitors' ? 'on' : '';
+  if (_cliLogTab === 'visitors') loadRelayClientVisitors(true);
+  else loadRelayLogs('client');
+}
+
 function showVisSub(sub) {
   _rsVisSub = sub === 'blocked' ? 'blocked' : 'allowed';
   const ab = $('rs-vis-allowed-box'), bb = $('rs-vis-blocked-box');
@@ -2134,6 +2180,84 @@ async function clearRelayVisitors() {
   _rsVisBlocked = [];
   renderRelayVisitors();
   api('/api/admin/relay-visitors-clear', {date: d})['catch'](function () {});
+  toast(t('toast_log_cleared'));
+}
+
+function renderRelayClientVisitors() {
+  const stEl = $('rm-vis-stats');
+  if (stEl) stEl.textContent = t('cli_vis_stats_fmt', {n: _cliVisShown.length});
+  const box = $('rm-vis-box');
+  if (!box) return;
+  if (!_cliVisShown.length) {
+    box.innerHTML = `<div style="color:#64748b">${t('cli_vis_empty')}</div>`;
+    return;
+  }
+  const fmtRec = (e) => {
+    const ts = e.ts || '';
+    const mode = String(e.inject_mode || 'none').toLowerCase();
+    let modeTag = t('cli_vis_tag_none'), modeCol = '#94a3b8';
+    if (mode === 'http') { modeTag = t('cli_vis_tag_http'); modeCol = '#38bdf8'; }
+    else if (mode === 'proxy_v2') { modeTag = t('cli_vis_tag_proxy_v2'); modeCol = '#4ade80'; }
+    const ipStr = e.ip ? (e.port ? (e.ip + ':' + e.port) : e.ip) : '-';
+    const pubPort = e.public_port || '-';
+    const tgt = e.target ? (' -> ' + esc(e.target)) : '';
+    const portLbl = LANG === 'zh' ? '端口' : 'port';
+    let reqPart = ' | ' + esc(t('cli_vis_tcp'));
+    if (e.method) {
+      reqPart = ' | ' + esc(e.method + ' ' + (e.host || '') + (e.path || ''));
+    }
+    return `<div><span class="vis-ts">[${esc(ts)}]</span> <span style="color:${modeCol};font-weight:600">${esc(modeTag)}</span> <span class="vis-line-allow">${esc(ipStr)} -> ${portLbl} ${esc(pubPort)}${tgt}${reqPart}</span></div>`;
+  };
+  box.innerHTML = _cliVisShown.map(fmtRec).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+async function loadRelayClientVisitors(force) {
+  ensureLogDateInit();
+  const inp = $('rm-vis-date');
+  const d = (inp && inp.value) ? inp.value : (_rmVisDate || todayStr());
+  _rmVisDate = d;
+  try {
+    const r = await api('/api/admin/relay-client-visitors?date=' + encodeURIComponent(d) + '&lines=500');
+    if (r && r.ok) {
+      _cliVisRaw = r.records || [];
+      const cur = _cliVisClearCursor[d] || null;
+      if (cur) {
+        _cliVisShown = applyVisClearListCursor(_cliVisRaw, cur.count, cur.lastKey, cur.lastTs);
+      } else {
+        _cliVisShown = _cliVisRaw;
+      }
+      renderRelayClientVisitors();
+    }
+  } catch (e) {}
+}
+
+function onRelayClientVisDateChange() {
+  loadRelayClientVisitors(true);
+}
+
+function setRelayClientVisToday() {
+  const td = todayStr();
+  const inp = $('rm-vis-date');
+  if (inp) inp.value = td;
+  _rmVisDate = td;
+  loadRelayClientVisitors(true);
+}
+
+async function clearRelayClientVisitors() {
+  ensureLogDateInit();
+  const d = _rmVisDate || todayStr();
+  // Record UI display cursor only; NEVER delete or truncate local archived visitor log on disk.
+  const al = _cliVisRaw || [];
+  const last = al.length ? al[al.length - 1] : null;
+  _cliVisClearCursor[d] = {
+    count: al.length,
+    lastKey: visEntryKey(last),
+    lastTs: last ? (last.ts || '') : '',
+  };
+  _cliVisShown = [];
+  renderRelayClientVisitors();
+  api('/api/admin/relay-client-visitors-clear', {date: d})['catch'](function () {});
   toast(t('toast_log_cleared'));
 }
 
@@ -2300,10 +2424,11 @@ function renderRelayViews(s, forceForm) {
       `<td><span class="del" style="margin-left:0" onclick="delRelayRule(${i})">${t('del')}</span></td></tr>`;
   }).join('') || `<tr><td colspan="4" style="color:#64748b">${t('no_relay_rules')}</td></tr>`;
 
-  // ---- 映射客户端：按天连接日志 ----
+  // ---- 映射客户端：按天运行日志 / 访客日志 ----
   ensureLogDateInit();
   renderLogBox('rm-logs', _rmLogLines, _rmLogDate, rcSt.logs || []);
   if (_rmLogLines === null) loadRelayLogs('client');
+  if (_cliLogTab === 'visitors') loadRelayClientVisitors(false);
 }
 
 async function toggleRelayServer() {
@@ -2579,7 +2704,8 @@ setInterval(() => {
       if (_rsSrvLogTab === 'visitors' && _rsVisDate === td) loadRelayVisitors(false);
       ['rs_uv', 'rs_hits'].forEach(p => { if (DP[p] && DP[p].end >= td) loadTraffic(p); });
     } else if (_relaySub === 'client') {
-      if (_rmLogDate === td) loadRelayLogs('client');
+      if (_cliLogTab === 'runtime' && _rmLogDate === td) loadRelayLogs('client');
+      if (_cliLogTab === 'visitors' && _rmVisDate === td) loadRelayClientVisitors(false);
       ['rm_uv', 'rm_hits'].forEach(p => { if (DP[p] && DP[p].end >= td) loadTraffic(p); });
     }
   }

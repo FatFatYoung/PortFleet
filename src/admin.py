@@ -2362,6 +2362,44 @@ def admin_relay_visitors_clear():
     return jsonify(ok=True, date=d)
 
 
+@app.route('/api/admin/relay-client-visitors', methods=['GET'])
+def admin_relay_client_visitors():
+    """Read isolated daily relay client visitor logs (JSONL)."""
+    if not require_admin():
+        return jsonify(ok=False, error='unauthorized'), 401
+    date_str = (request.args.get('date') or '').strip()
+    if date_str and not __import__('re').match(r'^\d{4}-\d{2}-\d{2}$', date_str):
+        return jsonify(ok=False, error=T('日期格式错误', 'Invalid date format.')), 400
+    try:
+        max_lines = min(2000, max(50, int(request.args.get('lines') or 500)))
+    except (TypeError, ValueError):
+        max_lines = 500
+    today = time.strftime('%Y-%m-%d')
+    dates = _rc.list_relay_client_visitor_dates()
+    day, records = _rc.read_relay_client_visitor_logs(date_str or today, max_lines=max_lines)
+    return jsonify(
+        ok=True,
+        date=day,
+        today=today,
+        dates=dates,
+        records=records,
+        count=len(records),
+    )
+
+
+@app.route('/api/admin/relay-client-visitors-clear', methods=['POST'])
+def admin_relay_client_visitors_clear():
+    """UI clear-display acknowledgement for relay client visitor logs; preserves archived files on disk."""
+    if not require_admin():
+        return jsonify(ok=False, error='unauthorized'), 401
+    data = request.get_json(force=True, silent=True) or {}
+    d = str(data.get('date') or '').strip() or time.strftime('%Y-%m-%d')
+    if not __import__('re').match(r'^\d{4}-\d{2}-\d{2}$', d):
+        return jsonify(ok=False, error=T('日期格式错误', 'Invalid date format.')), 400
+    admin_audit('relay_client_visitors_clear_ui', target=d, ok=True)
+    return jsonify(ok=True, date=d)
+
+
 def clear_all_sessions(db):
     """服务启动=全部登录作废（2026-12-11 规则：关浏览器即失效 + 服务重启即失效）。返回清除条数。"""
     n = db.execute('DELETE FROM sessions').rowcount
