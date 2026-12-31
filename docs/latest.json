@@ -3,7 +3,7 @@
   "name": "PortFleet",
   "version": "2.0.0.2",
   "pub_date": "2026-12-29",
-  "notes": "Fixes\n\n- Auto-update no longer displays a false \"New version available\" banner when the running version is already up to date or newer than a stale `available` state left in `update_state.json` after a manual/reinstall upgrade (`_heal_stale`, `snapshot`, `check_update`, and admin UI version guard now clear and suppress obsolete `available` states).\n\nVerify the download - SHA-256: da1ee2109ea2107417bba2aae44fc7b6695c69995cc9c0b235ea314d85db1307\n\nWebsite: https://fatfatyoung.github.io/PortFleet/",
+  "notes": "Fixes\n\n- Auto-update no longer displays a false \"New version available\" banner when the running version is already up to date or newer than a stale `available` state left in `update_state.json` after a manual/reinstall upgrade (`_heal_stale`, `snapshot`, `check_update`, and admin UI version guard now clear and suppress obsolete `available` states).\n\nWebsite: https://fatfatyoung.github.io/PortFleet/\n\nVerify the download - SHA-256: da1ee2109ea2107417bba2aae44fc7b6695c69995cc9c0b235ea314d85db1307",
   "downloads": [
     {
       "os": "windows",
